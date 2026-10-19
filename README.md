@@ -194,10 +194,21 @@ A desktop extension lets Claude Desktop observe and control the simulation direc
 
 ### Install
 
-> **Windows only.** The packaged `molequle.mcpb` bundles Python dependencies built for Windows (x64, Python 3.13). On macOS, Linux, or any other MCP client, use [Manual Setup](#manual-setup-linux-macos-other-mcp-clients) instead. It runs the same bridge with the same tools.
+> **`molequle.mcpb` is for Windows only.** It bundles Python dependencies built for Windows (x64, Python 3.13). On an Apple Silicon Mac, use [`molequle-mac.mcpb`](#mac). On an Intel Mac, Linux, or any other MCP client, use [Manual Setup](#manual-setup-linux-macos-other-mcp-clients). All of them run the same bridge with the same tools.
 
 1. Follow the [Quick Start](#quick-start) and keep the server running.
 2. Double-click `molequle.mcpb` (in the project root, or attached to the [latest release](https://github.com/TheFeloniousMonk/Molequle/releases/latest)) to install in Claude Desktop. It will prompt for the server URL (default: `http://localhost:3333`).
+
+### Mac
+
+`molequle.mcpb` bundles Windows Python libraries and won't start on a Mac. Use `molequle-mac.mcpb` instead:
+
+1. Install [Python 3.13 from python.org](https://www.python.org/downloads/macos/). The extension runs `/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13`.
+2. Double-click `molequle-mac.mcpb` to install it in Claude Desktop. If the Windows build is already installed, uninstall it first.
+
+It's built for Apple Silicon. To rebuild it, run `sh tools/build-mac-mcpb.sh` from the project root.
+
+The simulation runs in the browser, so keep the Molequle tab open and not minimized. A minimized Safari window pauses the page, and the tools then report stale state.
 
 ### Manual Setup (Linux, macOS, other MCP clients)
 
@@ -314,8 +325,10 @@ emergent-system/
     server/main.py    Python MCP server (FastMCP)
     requirements.txt
     lib/              Bundled Python dependencies
-  molequle.mcpb       Packaged desktop extension
+  molequle.mcpb       Packaged desktop extension (Windows)
+  molequle-mac.mcpb   Packaged desktop extension (Mac, Apple Silicon)
   tools/
+    build-mac-mcpb.sh Builds molequle-mac.mcpb
     molequle-play.mjs Headless harness CLI (recipes, trace, mathlog, selftest)
     harness.mjs       Headless worlds, state hashes, golden-trace definitions
   tests/              Golden traces, dmath accuracy, chaos/resume, legacy, names, lint guard
