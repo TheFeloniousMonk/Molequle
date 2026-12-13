@@ -40,6 +40,7 @@ import {
   readGolden, firstDifference, SELFTEST, GOLDEN_CASES,
 } from './harness.mjs';
 import { DEFAULT_CONFIG, PARAM_RANGES } from '../client/js/params.js';
+import { ContextMap } from '../client/js/context-map.js';
 import { setMathRecorder } from '../client/js/simmath.js';
 import { hexBits, normalizePerturb } from '../client/js/chaos.js';
 
@@ -234,12 +235,101 @@ function selftest(overrides = {}) {
   if (at === -1) {
     out(`PASS selftest: seed ${spec.seed}, ${SELFTEST.ticks} ticks match the shipped golden (${SELFTEST.golden})`);
     out(`# run header: ${formatHeader(header)}`);
-    return true;
+    return scarDecayCharacterization();
   }
   out(`FAIL selftest: seed ${spec.seed} first differs from the shipped golden at tick ${at + 1}`);
   out(`# run header: ${formatHeader(header)}`);
   out(`# golden header: ${formatHeader(golden.header)}`);
   out(`# expected ${golden.hashes[at]}, got ${hashes[at]}`);
+  return false;
+}
+
+// ── Characterization: scar flag under pure decay (current behavior) ────
+//
+// Pins what ContextMap does today, so a change to it has to be deliberate.
+// Question from the Seed Exchange: can a scar clear by decay alone?
+// isScarred is bondBreaks > 1.5 * bondFormations, and decay() multiplies
+// both by the same factor, so the ratio, and the flag, survive decay. There
+// is no floor or prune. The flag clears only when both values sink into the
+// subnormal range (below ~2.2e-308), where rounding finally breaks the 3:1
+// ratio: about 3.7 million ticks at the default halfLifeTicks.
+//
+// One synthetic cell (breaks 3, formations 1, no new events), decayed by the
+// production ContextMap.decay() at the cadence sim.js uses: every 10 ticks,
+// decay(decayRate * 10) with decayRate = 1 / halfLifeTicks.
+//
+// If this fails because you changed scar or decay behavior on purpose,
+// update the expectations here and say so in the changelog.
+
+const SCAR_CHAR = {
+  breaks: 3,
+  formations: 1,
+  halfLives: 12,                // nominal halfLifeTicks intervals to tabulate
+  // Decay calls until the flag clears. Exact under IEEE-754 doubles:
+  // decay() is plain multiplication, the same on every engine.
+  callsUntilClear: 369456,
+};
+
+function scarDecayCharacterization() {
+  const halfLifeTicks = DEFAULT_CONFIG.halfLifeTicks;
+  const decayRate = 1 / halfLifeTicks;
+  const callsPerHalfLife = halfLifeTicks / 10;
+  const map = new ContextMap(1, 1, 20, 20);
+  const cell = map.getCellByGrid(0, 0);
+  cell.bondBreaks = SCAR_CHAR.breaks;
+  cell.bondFormations = SCAR_CHAR.formations;
+  const terrain = () => map.getTerrainEffects(10, 10, 0);
+
+  const failures = [];
+  const expect = (ok, what) => { if (!ok) failures.push(what); };
+
+  out(`# characterization: scar flag under pure decay (current behavior)`);
+  out(`# cell breaks=${SCAR_CHAR.breaks} formations=${SCAR_CHAR.formations}, halfLifeTicks=${halfLifeTicks}, decay(${decayRate * 10}) every 10 ticks`);
+  out(`# n   tick     bondBreaks              bondFormations          ratio     isScarred scarIntensity fertilityMod bondFormMod`);
+  let calls = 0;
+  for (let n = 0; n <= SCAR_CHAR.halfLives; n++) {
+    while (calls < n * callsPerHalfLife) { map.decay(decayRate * 10); calls++; }
+    const t = terrain();
+    const bb = cell.bondBreaks, bf = cell.bondFormations;
+    const ratio = bb / bf;
+    out(`  ${String(n).padEnd(3)} ${String(calls * 10).padEnd(8)} ${bb.toExponential(15).padEnd(23)} ${bf.toExponential(15).padEnd(23)} ` +
+      `${ratio.toFixed(6).padEnd(9)} ${String(t.isScarred).padEnd(9)} ${t.scarIntensity.toFixed(6).padEnd(13)} ${t.fertilityModifier.toFixed(6).padEnd(12)} ${t.bondFormationModifier}`);
+    expect(t.isScarred === true, `half-life ${n}: isScarred should still be true`);
+    expect(Math.abs(ratio - 3) < 1e-9, `half-life ${n}: breaks/formations ratio should stay 3, got ${ratio}`);
+    expect(t.bondFormationModifier === 0.5, `half-life ${n}: bondFormationModifier should stay 0.5 (flag-only)`);
+    // scarIntensity divides by max(1, bondBreaks): ratio-only while breaks >= 1, magnitude-dependent below 1
+    const expectedIntensity = Math.min(1, (bb - bf * 1.5) / Math.max(1, bb));
+    expect(t.scarIntensity === expectedIntensity, `half-life ${n}: scarIntensity formula changed`);
+    if (bb >= 1) expect(Math.abs(t.scarIntensity - 0.5) < 1e-12, `half-life ${n}: scarIntensity should be 0.5 while breaks >= 1`);
+    else expect(t.scarIntensity < 0.5, `half-life ${n}: scarIntensity should fall once breaks < 1`);
+  }
+  // halfLifeTicks is not a half-life: decay(1/H) per tick is a time constant,
+  // so one nominal "half-life" leaves about e^-1 (0.368) of the value, not 0.5.
+  const afterOne = SCAR_CHAR.breaks * Math.pow(1 - decayRate * 10, callsPerHalfLife);
+  expect(afterOne > 0.36 * SCAR_CHAR.breaks && afterOne < 0.37 * SCAR_CHAR.breaks,
+    `one nominal half-life should leave ~e^-1 (0.368) of the value, not 0.5`);
+
+  // Keep decaying until the flag clears (only by subnormal rounding)
+  while (cell.bondBreaks > cell.bondFormations * 1.5) {
+    map.decay(decayRate * 10); calls++;
+  }
+  const t = terrain();
+  out(`# flag cleared after ${calls} decay calls (${calls * 10} ticks, ${(calls * 10 / halfLifeTicks).toFixed(1)} nominal half-lives): ` +
+    `bondBreaks=${cell.bondBreaks}, bondFormations=${cell.bondFormations}, isScarred=${t.isScarred}`);
+  const MIN_NORMAL = 2.2250738585072014e-308;
+  expect(cell.bondBreaks > 0 && cell.bondBreaks < MIN_NORMAL,
+    `flag should clear only in the subnormal range (0 < bondBreaks < 2.2e-308), got ${cell.bondBreaks}`);
+  expect(t.isScarred === false, `flag should be false once bondBreaks is 0`);
+  if (SCAR_CHAR.callsUntilClear !== null) {
+    expect(calls === SCAR_CHAR.callsUntilClear, `flag should clear after exactly ${SCAR_CHAR.callsUntilClear} decay calls, got ${calls}`);
+  }
+
+  if (failures.length === 0) {
+    out(`PASS characterization: scar flag persists under pure decay until subnormal underflow, ~3.7M ticks (current behavior)`);
+    return true;
+  }
+  out(`FAIL characterization: scar flag under pure decay no longer matches current behavior`);
+  for (const f of failures) out(`#   ${f}`);
   return false;
 }
 
