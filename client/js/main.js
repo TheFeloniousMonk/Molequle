@@ -4,6 +4,7 @@
 
 import { Simulation } from './sim.js';
 import { Renderer } from './renderer.js';
+import { Ride } from './ride.js';
 import { EventSystem } from './events.js';
 import { UI } from './ui.js';
 import { DEFAULT_CONFIG } from './params.js';
@@ -16,6 +17,7 @@ const PREVIOUS_TRAIL_DECAY_DEFAULTS = [0.003, 0.0015];
 
 let sim = null;
 let renderer = null;
+let ride = null;
 let eventSystem = null;
 let ui = null;
 let startTime = Date.now();
@@ -29,6 +31,7 @@ async function init() {
 
   // ?dev in the URL samples trail-layer luminance into window.__molequleDev
   renderer = new Renderer(mainCanvas, { dev: new URLSearchParams(location.search).has('dev') });
+  ride = new Ride(renderer, mainCanvas);
   eventSystem = new EventSystem();
   sim = new Simulation({
     onEvent: (type, tick, data) => eventSystem.logEvent(type, tick, data),
@@ -85,6 +88,8 @@ async function init() {
 
   // Keyboard controls
   document.addEventListener('keydown', handleKeyboard);
+  // Click an entity to hop into it while riding (no-op otherwise)
+  mainCanvas.addEventListener('click', (e) => { if (ride) ride.hopToClick(e, sim.entities); });
 
   // Start loop
   running = true;
@@ -149,6 +154,16 @@ function handleKeyboard(e) {
       break;
     case 'n':
       startNewRun(Date.now());
+      break;
+    case 'i':
+      // Inhabit one entity (toggle the ride-along)
+      if (ride) ride.toggle(sim.entities);
+      break;
+    case 'escape':
+      if (ride && (ride.riding || ride.active)) {
+        e.preventDefault();
+        ride.exit();
+      }
       break;
     case 'tab':
       e.preventDefault();
@@ -236,6 +251,9 @@ function loop(timestamp) {
       simulationTick();
     }
   }
+
+  // Ride-along camera + HUD (sets the renderer camera; no-op when not riding)
+  if (ride) ride.update(sim.entities, sim.config, sim.weatherSystem);
 
   // Render every frame regardless of pause
   renderer.render(sim.entities, sim.contextMap, sim.config, sim.weatherSystem);

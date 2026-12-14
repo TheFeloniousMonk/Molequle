@@ -45,6 +45,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed.
 | R | Reset (same seed) |
 | N | New run (random seed) |
 | E | Cycle element (bioluminescent → ice → fire → metallic) |
+| I | Inhabit one entity — ride-along camera + HUD (click to hop, Esc to leave) |
 
 ### UI Panel
 A mini-status bar in the header shows population, bonds, and current season at a glance. Click the gear icon to open the slide-out control panel, which contains collapsible accordion sections:
