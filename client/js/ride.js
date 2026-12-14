@@ -29,6 +29,11 @@ const SEASON_LABEL = {
   early_winter: 'Early winter', late_winter: 'Late winter',
 };
 
+const DIARY_MAX = 7;        // diary entries kept in the HUD
+const COLOUR_LOG_DEG = 60;  // hue shift worth a diary line
+const COLOUR_LOG_GAP_MS = 5000;
+const EDGE_STICK = 1.3;     // weather boundary hysteresis (leave at 1.3x the entry size)
+
 // Sensation priority: a louder event overrides a quieter one still showing.
 const PRI = { ambient: 0, self: 1, weather: 2, bond: 3, fate: 4 };
 
@@ -45,11 +50,19 @@ export class Ride {
     this.cam = { x: W / 2, y: H / 2, zoom: 1 };
     this.wantZoom = 1;
 
-    this.prevBonds = 0;
+    this.prevPartners = new Set();
     this.inStorm = false;
     this.inBloom = false;
     this.inCurrent = false;
     this.highCharge = false;
+    this.loggedHue = null;    // hue at the last logged colour shift
+    this.prevSeason = null;
+
+    // Diary: what happened recently, so a visitor who looks in snapshots
+    // (every few seconds) still sees what happened between looks.
+    this.diary = [];
+    this._diaryDirty = true;
+    this._diaryPaintAt = 0;
 
     this.sense = { text: '', pri: -1, ttl: 0 };
     this._lastT = performance.now();
@@ -67,12 +80,12 @@ export class Ride {
   enter(entities) {
     const e = this._pick(entities, W / 2, H / 2);
     if (!e) return;
-    this.targetId = e.id;
     this.riding = true;
     this.active = true;
     this.wantZoom = RIDE_ZOOM;
-    this.prevBonds = e.bonds ? e.bonds.length : 0;
-    this.inStorm = this.inBloom = this.inCurrent = this.highCharge = false;
+    this.diary = [];
+    this.prevSeason = null;
+    this._adopt(e, `You arrived as entity ${short(e.id)}.`);
     this._setSense(
       e.bonds && e.bonds.length
         ? 'You settle into a life already tangled with others.'
@@ -100,9 +113,18 @@ export class Ride {
     const wy = this.cam.y + (ny * H - H / 2) / this.cam.zoom;
     const e = this._nearest(entities, wx, wy);
     if (!e || e.id === this.targetId) return;
-    this.targetId = e.id;
-    this.prevBonds = e.bonds ? e.bonds.length : 0;
+    this._adopt(e, `You hopped into entity ${short(e.id)}.`);
     this._setSense('You slip across a bond into another.', 'fate', 4);
+  }
+
+  // Become this entity: reset what we compare against, and note it in the diary.
+  _adopt(e, note) {
+    this.targetId = e.id;
+    this.prevPartners = partnerSet(e);
+    this.loggedHue = entityHue(e);
+    this.inStorm = this.inBloom = this.inCurrent = false;
+    this.highCharge = e.disruptionCharge > 0.66;
+    this._log(note);
   }
 
   // ── Per-frame update (called before renderer.render) ─────────────────────
@@ -179,38 +201,100 @@ export class Ride {
   _onLost(entities) {
     const partner = this.lastPartnerId && this._find(entities, this.lastPartnerId);
     if (partner) {
-      this.targetId = partner.id;
-      this.prevBonds = partner.bonds ? partner.bonds.length : 0;
+      this._adopt(partner, `Your light went out. You passed to ${short(partner.id)}, who you were bound to.`);
       this._setSense('Your light goes out — and passes to one you were bound to.', 'fate', 6);
     } else {
-      this._setSense('Your light goes out. You rise, quietly, back above the glass.', 'fate', 5);
-      this.riding = false;
-      this.wantZoom = 1;
-      this.hud.classList.remove('ride-on');
+      // No one to pass to: you're carried to the nearest stranger, and the
+      // diary keeps going. Only the visitor's own Esc / button ends the ride.
+      const near = this._nearest(entities, this.cam.x, this.cam.y);
+      if (near) {
+        this._adopt(near, `Your light went out, with no one bound to you. You were carried to a stranger, ${short(near.id)}.`);
+        this._setSense('Your light goes out. Something nearby takes you in.', 'fate', 6);
+      } else {
+        this._log('Your light went out.');
+        this.exit();
+      }
     }
   }
 
   // ── Sensations ───────────────────────────────────────────────────────────
 
   _sense(e, weather) {
-    const bonds = e.bonds ? e.bonds.length : 0;
-    if (bonds > this.prevBonds) this._setSense('A new bond forms — you are a little less alone.', 'bond', 4.5);
-    else if (bonds < this.prevBonds) this._setSense('A bond breaks. Your colour lurches, and keeps the mark.', 'bond', 4.5);
-    this.prevBonds = bonds;
+    // Bonds, by partner, so the diary can say who.
+    const partners = partnerSet(e);
+    for (const id of partners) {
+      if (!this.prevPartners.has(id)) {
+        this._log(`Bonded with ${short(id)}.`);
+        this._setSense('A new bond forms — you are a little less alone.', 'bond', 4.5);
+      }
+    }
+    for (const id of this.prevPartners) {
+      if (!partners.has(id)) {
+        this._log(`Your bond with ${short(id)} broke.`);
+        this._setSense('A bond breaks. Your colour lurches, and keeps the mark.', 'bond', 4.5);
+      }
+    }
+    this.prevPartners = partners;
 
     const hot = e.disruptionCharge > 0.66;
-    if (hot && !this.highCharge) this._setSense('Something volatile gathers in you.', 'self', 3.5);
+    if (hot && !this.highCharge) {
+      this._log('Disruption charge built up in you.');
+      this._setSense('Something volatile gathers in you.', 'self', 3.5);
+    }
     this.highCharge = hot;
 
-    if (weather) {
-      const s = within(weather.storms, e.x, e.y);
-      const b = within(weather.blooms, e.x, e.y);
-      const c = inCurrent(weather.currents, e.x, e.y);
-      if (s && !this.inStorm) this._setSense('A storm closes over you. The light goes grey and cold.', 'weather', 5);
-      if (b && !this.inBloom) this._setSense('Warmth wells up around you; everything glows a little harder.', 'weather', 5);
-      if (c && !this.inCurrent) this._setSense('A current catches you. You stop deciding, and drift.', 'weather', 4.5);
-      this.inStorm = s; this.inBloom = b; this.inCurrent = c;
+    // Colour as biography: note each sizeable shift.
+    const hue = entityHue(e);
+    const now = performance.now();
+    if (this.loggedHue !== null && hueDistance(hue, this.loggedHue) >= COLOUR_LOG_DEG &&
+        now - (this._colourLogAt || 0) >= COLOUR_LOG_GAP_MS) {
+      this._log(`Your colour shifted toward ${hueName(hue)}.`);
+      this.loggedHue = hue;
+      this._colourLogAt = now;
     }
+
+    if (weather) {
+      // Sticky edges: you leave a storm/bloom/current a little further out
+      // than where you entered, so riding along a boundary doesn't flap.
+      const s = within(weather.storms, e.x, e.y, this.inStorm ? EDGE_STICK : 1);
+      const b = within(weather.blooms, e.x, e.y, this.inBloom ? EDGE_STICK : 1);
+      const c = inCurrent(weather.currents, e.x, e.y, this.inCurrent ? EDGE_STICK : 1);
+      if (s && !this.inStorm) { this._log('A storm closed over you.'); this._setSense('A storm closes over you. The light goes grey and cold.', 'weather', 5); }
+      if (!s && this.inStorm) this._log('You came out of the storm.');
+      if (b && !this.inBloom) { this._log('You drifted into a bloom.'); this._setSense('Warmth wells up around you; everything glows a little harder.', 'weather', 5); }
+      if (!b && this.inBloom) this._log('You left the bloom.');
+      if (c && !this.inCurrent) { this._log('A current caught you.'); this._setSense('A current catches you. You stop deciding, and drift.', 'weather', 4.5); }
+      if (!c && this.inCurrent) this._log('The current let you go.');
+      this.inStorm = s; this.inBloom = b; this.inCurrent = c;
+
+      const season = weather.getSeasonName();
+      if (this.prevSeason && season !== this.prevSeason) {
+        this._log(`The season turned: ${(SEASON_LABEL[season] || season).toLowerCase()}.`);
+      }
+      this.prevSeason = season;
+    }
+  }
+
+  // ── Diary ──────────────────────────────────────────────────────────────
+
+  _log(text) {
+    this.diary.push({ t: performance.now(), text });
+    if (this.diary.length > DIARY_MAX) this.diary.shift();
+    this._diaryDirty = true;
+  }
+
+  _paintDiary() {
+    const now = performance.now();
+    // Repaint when something new arrived, and every second for the "ago" labels.
+    if (!this._diaryDirty && now - this._diaryPaintAt < 1000) return;
+    this._diaryDirty = false;
+    this._diaryPaintAt = now;
+    const rows = [];
+    for (let i = this.diary.length - 1; i >= 0; i--) {
+      const d = this.diary[i];
+      rows.push(`<li><span class="ago">${ago(now - d.t)}</span>${escapeHtml(d.text)}</li>`);
+    }
+    this.el.diary.innerHTML = rows.join('');
   }
 
   _setSense(text, kind, seconds) {
@@ -279,6 +363,8 @@ export class Ride {
     if (this.inBloom) tags.push('in a bloom');
     if (this.inCurrent) tags.push('in a current');
     this.el.weather.textContent = wx + (tags.length ? ' · ' + tags.join(', ') : '');
+
+    this._paintDiary();
   }
 
   _buildHud() {
@@ -307,6 +393,12 @@ export class Ride {
 #ride-hud .ride-row .pv{width:30px;text-align:right;color:#99a;}
 #ride-hud .ride-stats{font-size:10.5px;color:#8a8aa0;margin-top:10px;}
 #ride-hud .ride-weather{font-size:10.5px;color:#8a8aa0;margin-top:3px;}
+#ride-hud .ride-diary-title{font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:#778;
+  margin-top:12px;padding-top:9px;border-top:1px solid rgba(255,255,255,.08);}
+#ride-hud .ride-diary{list-style:none;margin:6px 0 0;padding:0;max-height:9.5em;overflow:hidden;}
+#ride-hud .ride-diary li{font-size:10.5px;line-height:1.35;color:#b8b8c8;margin:2px 0;}
+#ride-hud .ride-diary li:first-child{color:#ececf6;}
+#ride-hud .ride-diary .ago{display:inline-block;width:52px;color:#6f6f84;}
 #ride-hud .ride-exit{margin-top:12px;width:100%;padding:8px;cursor:pointer;
   font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.06em;color:#dfe;
   background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);border-radius:8px;
@@ -326,6 +418,7 @@ export class Ride {
       `<div class="ride-sense faint">&nbsp;</div>` +
       rows +
       `<div class="ride-stats">—</div><div class="ride-weather">—</div>` +
+      `<div class="ride-diary-title">Since you last looked</div><ul class="ride-diary"></ul>` +
       `<button class="ride-exit" type="button">&#9195;&nbsp; Leave the ride &nbsp;·&nbsp; Esc</button>`;
     document.body.appendChild(hud);
     this.hud = hud;
@@ -338,6 +431,7 @@ export class Ride {
       sense: hud.querySelector('.ride-sense'),
       stats: hud.querySelector('.ride-stats'),
       weather: hud.querySelector('.ride-weather'),
+      diary: hud.querySelector('.ride-diary'),
       params: PARAMS.map((p, i) => ({ key: p[2], fill: fills[i], val: vals[i] })),
     };
     hud.querySelector('.ride-exit').addEventListener('click', (ev) => {
@@ -351,23 +445,60 @@ export class Ride {
 
 function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
 
-function within(list, x, y) {
+function short(id) { return String(id).slice(0, 4); }
+
+function partnerSet(e) {
+  const s = new Set();
+  if (e.bonds) for (let i = 0; i < e.bonds.length; i++) s.add(e.bonds[i].targetId);
+  return s;
+}
+
+function ago(ms) {
+  const s = Math.floor(ms / 1000);
+  if (s < 2) return 'now';
+  if (s < 60) return `${s}s ago`;
+  return `${Math.floor(s / 60)}m ago`;
+}
+
+function hueDistance(a, b) {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+// Plain-language name for a hue, for the diary.
+function hueName(h) {
+  if (h < 20 || h >= 340) return 'red';
+  if (h < 45) return 'orange';
+  if (h < 70) return 'gold';
+  if (h < 160) return 'green';
+  if (h < 200) return 'teal';
+  if (h < 250) return 'blue';
+  if (h < 290) return 'violet';
+  return 'magenta';
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function within(list, x, y, scale = 1) {
   if (!list) return false;
   for (let i = 0; i < list.length; i++) {
     const o = list[i];
     const dx = x - o.center[0], dy = y - o.center[1];
-    if (dx * dx + dy * dy < o.radius * o.radius) return true;
+    const r = o.radius * scale;
+    if (dx * dx + dy * dy < r * r) return true;
   }
   return false;
 }
 
-function inCurrent(list, x, y) {
+function inCurrent(list, x, y, scale = 1) {
   if (!list) return false;
   for (let i = 0; i < list.length; i++) {
     const c = list[i];
     const px = x - c.origin[0], py = y - c.origin[1];
     const perp = Math.abs(px * c.direction[1] - py * c.direction[0]); // |(P-o) x dir|
-    if (perp < (c.width || 0) / 2) return true;
+    if (perp < ((c.width || 0) / 2) * scale) return true;
   }
   return false;
 }

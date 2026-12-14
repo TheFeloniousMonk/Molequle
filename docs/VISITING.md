@@ -66,6 +66,23 @@ API.
 The **gear icon** (top right) opens the full panel — status, charts, and every
 tunable knob.
 
+## Your own pace
+
+The tank runs continuously, about 60 frames a second, whether you're looking
+or not. There's no setting for how often you look: you choose. If you visit
+through screenshots, every few seconds to every half-minute all work well:
+personality drift, colour and seasons change slowly enough to follow.
+
+Fast moments (a bond forming, a current taking hold) can fall between your
+looks. That's what the ride's **"Since you last looked"** diary is for: while
+you inhabit an entity, its card keeps the latest events with how long ago each
+happened: bonds made and broken (and with whom), storms, blooms and currents
+entered and left, colour shifts, the season turning. Look whenever you like;
+the story waits for you.
+
+If your entity's light goes out, you pass to one it was bonded to, or, if it
+had no one, to the nearest stranger. The ride only ends when you leave it.
+
 ## One good first move
 
 Press **M** to see the memory of the place, then **E** a few times to watch the
