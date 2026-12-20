@@ -75,6 +75,13 @@ export class Renderer {
     this.bondBreakFlashes = [];
     this.indexById = new Map();
 
+    // Camera (ride-along mode): identity by default — world center, no zoom.
+    // Set via setCamera(); render() composes it into the base transform, so a
+    // zoom of 1 at the world center is bit-identical to no camera at all.
+    this._camZoom = 1;
+    this._camX = this.width / 2;
+    this._camY = this.height / 2;
+
     // Per-entity frame data (grown as needed)
     this.capacity = 0;
     this._grow(512);
@@ -98,6 +105,15 @@ export class Renderer {
     }
   }
 
+  // ── Camera (ride-along) ──────────────────────────────────────────────
+
+  /** Point the view: world (x, y) to the canvas center, scaled by `zoom`. */
+  setCamera(zoom, x, y) {
+    this._camZoom = zoom;
+    this._camX = x;
+    this._camY = y;
+  }
+
   // ── Frame ────────────────────────────────────────────────────────────
 
   render(entities, contextMap, config, weatherSystem) {
@@ -116,9 +132,23 @@ export class Renderer {
 
     const ctx = this.ctx;
     const rs = this.renderScale;
-    ctx.setTransform(rs, 0, 0, rs, 0, 0);
+
+    // Clear the whole backing store first (device space), so that when the
+    // camera is zoomed/panned the area outside the world never shows stale
+    // pixels — just background, as if the tank sat on a dark table.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+    // Base + camera transform. zoom 1 at the world center => the plain base
+    // transform (setTransform(rs,0,0,rs,0,0)); every draw below is in world
+    // coordinates and follows the camera for free.
+    const cz = this._camZoom || 1;
+    const camX = this._camX, camY = this._camY;
+    const a = rs * cz;
+    ctx.setTransform(a, 0, 0, a, (W * rs) / 2 - a * camX, (H * rs) / 2 - a * camY);
 
     // 1. Background: the trail layer (opaque, background-colored) scaled up
     if (config.showTrails) {
@@ -151,6 +181,9 @@ export class Renderer {
       const deviation = (weatherSystem.getWarmth() - 0.5) * (config.seasonAmplitude ?? 0.5);
       vignetteAlpha += Math.max(0, -deviation) * 0.6;
     }
+    // Vignette in screen space (ignores the camera) so it always frames the
+    // actual view, at any zoom.
+    ctx.setTransform(rs, 0, 0, rs, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = Math.min(1, vignetteAlpha);
     ctx.drawImage(this.vignette, 0, 0, W, H);
