@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 2.1.1 — 2026-12-20
+
+**Simulation byte-identical to 2.1.0.** This release is docs, packaging and a
+new selftest check only. Seeds and saves grow the same worlds as in 2.1.0.
+
+### Added
+- **Selftest: scar decay characterization.** `molequle-play.mjs selftest` now
+  decays one synthetic scarred ContextMap cell with the production
+  `ContextMap.decay()` and pins today's behavior: the 3:1 break ratio and the
+  scar flag survive decay, and the flag only clears after about 3.7M ticks.
+  This documents current behavior; it doesn't change it.
 
 ### Changed
 - **The `.mcpb` extension is now marked Windows only.** Its manifest used to
