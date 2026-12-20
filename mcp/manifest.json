@@ -72,7 +72,7 @@
     }
   },
   "compatibility": {
-    "platforms": ["win32", "darwin", "linux"]
+    "platforms": ["win32"]
   },
   "keywords": ["generative-art", "simulation", "emergence", "molequle"],
   "license": "MIT"

@@ -173,8 +173,45 @@ A desktop extension lets Claude Desktop observe and control the simulation direc
 
 ### Install
 
+> **Windows only.** The packaged `molequle.mcpb` bundles Python dependencies built for Windows (x64, Python 3.13). On macOS, Linux, or any other MCP client, use [Manual Setup](#manual-setup-linux-macos-other-mcp-clients) instead. It runs the same bridge with the same tools.
+
 1. Follow the [Quick Start](#quick-start) and keep the server running.
 2. Double-click `molequle.mcpb` (in the project root, or attached to the [latest release](https://github.com/TheFeloniousMonk/Molequle/releases/latest)) to install in Claude Desktop. It will prompt for the server URL (default: `http://localhost:3333`).
+
+### Manual Setup (Linux, macOS, other MCP clients)
+
+The extension is a small Python stdio server, `mcp/server/main.py`. Any MCP client can launch it directly from your copy of the project. You need Python 3.10 or newer.
+
+1. Follow the [Quick Start](#quick-start) and keep the server running.
+2. Install the bridge's dependencies (a virtual environment is fine; then use that environment's `python` below):
+
+   ```bash
+   python3 -m pip install -r mcp/requirements.txt
+   ```
+
+3. Register the server with your client, using the absolute path to your Molequle folder.
+
+   **Claude Code:**
+
+   ```bash
+   claude mcp add molequle -e MOLEQULE_API_URL=http://localhost:3333 -- python3 /path/to/Molequle/mcp/server/main.py
+   ```
+
+   **Claude Desktop or any client with a JSON config** (`mcpServers` in its config file):
+
+   ```json
+   {
+     "mcpServers": {
+       "molequle": {
+         "command": "python3",
+         "args": ["/path/to/Molequle/mcp/server/main.py"],
+         "env": { "MOLEQULE_API_URL": "http://localhost:3333" }
+       }
+     }
+   }
+   ```
+
+4. Restart the client. The `molequle_*` tools appear once it connects. Like the extension, they only work while the Molequle server is running and the simulation is open in your browser.
 
 ### Rebuild from Source
 

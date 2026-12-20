@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **The `.mcpb` extension is now marked Windows only.** Its manifest used to
+  list macOS and Linux, but the bundled Python dependencies are Windows builds
+  (x64, Python 3.13), so it couldn't load there. The README has a new
+  **Manual Setup** section for Linux, macOS and other MCP clients. It runs the
+  same bridge (`mcp/server/main.py`) with the same tools, launched by your own
+  Python.
+
 ## 2.1.0 — 2026-10-13
 
 **Simulation change: physics version 2.** New worlds are deterministic: the
