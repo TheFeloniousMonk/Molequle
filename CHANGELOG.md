@@ -9,9 +9,13 @@
   3D material. Storms have clouds and lightning that lights the ground, with
   frost, embers or sparks by element; beads leave tails, snapped bonds pull
   back, newborns pop in, and blooms, currents and seasons show in the air. A
-  **3D Effects** setting (Full, Light, Minimal) suits slower machines. 2D stays the default and draws exactly as before; Three.js r188
-  is included in the repo and loads only when 3D is opened. The view only reads
-  the world, so seeds and saves are unaffected.
+  **3D Effects** setting (Full, Light, Minimal) suits slower machines. 2D stays
+  the default and draws exactly as before; Three.js r188 is included in the repo
+  and loads only when 3D is opened. The view only reads the world, so seeds and
+  saves are unaffected.
+- **Follow a bead (3D view).** Click a bead, or press `F` for the next one born,
+  and the camera rides along until it dies, with a readout of its age, time
+  left, bonds and scars. Esc lets go.
 - `?dev` also shows the frame rate in 2D and exposes the running simulation on
   `window.__molequleDev`.
 

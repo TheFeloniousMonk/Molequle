@@ -17,6 +17,7 @@ import { OrbitControls } from '../lib/three/OrbitControls.js';
 import { RAMP_STEPS } from './sprites.js';
 import { seasonDeviation, vignetteAlpha } from './renderer.js';
 import { Effects3D, QUALITY, birthScale } from './effects3d.js';
+import { Follow3D } from './follow3d.js';
 
 const WORLD_W = 1920;
 const WORLD_H = 1080;
@@ -36,8 +37,9 @@ export class View3D {
   /**
    * @param {HTMLElement} container - element the 3D canvas fills
    * @param {Renderer} renderer - the 2D renderer, source of colors, sizes, bonds and trails
+   * @param {LifeLog} lifeLog - what is known of each bead's life, for the follow readout
    */
-  constructor(container, renderer) {
+  constructor(container, renderer, lifeLog) {
     this.container = container;
     this.renderer2d = renderer;
 
@@ -81,6 +83,7 @@ export class View3D {
     this.height = 0;
     this._resize();
     this.resetCamera();
+    this.follow = new Follow3D(this, lifeLog, WORLD_W, WORLD_H);
   }
 
   /** Whole floor in frame, seen from above the lower edge. */
@@ -106,8 +109,9 @@ export class View3D {
     this.floorTexture.needsUpdate = true;
     this._applyLook(frame, config);
     this._applySeason(frame.showWeather ? seasonDeviation(weatherSystem, config) : 0);
-    this.controls.update();
     this._updateBeads(entities, frame.element, config);
+    this.follow.update(entities, config);
+    this.controls.update();
     this._updateBonds(entities);
     this.effects.update({
       entities, heights: this.heights, colors: frame.atlas.colors, element: frame.element, showWeather: frame.showWeather,

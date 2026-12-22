@@ -46,11 +46,15 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed.
 | N | New run (random seed) |
 | E | Cycle element (bioluminescent → ice → fire → metallic) |
 | 3 | Switch between 2D and 3D view |
+| F | Follow the next bead born (3D view) |
+| Esc | Let go of the followed bead (3D view) |
 
 ### 3D view (prototype)
 The **3D** button in the header (or the `3` key, or opening `http://localhost:3333/?view=3d`) draws the same live world in space. Drag to orbit, scroll to zoom, right-drag to pan. All four elements work in it, the floor is the 2D view's trail layer, and storms, lightning, blooms and currents happen in the air above it. **3D Effects** under Toggles (Full, Light, Minimal) lowers the detail on slower machines. It needs a browser with WebGL 2; Three.js is included in `client/lib/three` and loads only when the view is opened.
 
 The view only reads the world, so a seed grows the same history whether 3D is on or off. Bead height isn't part of the simulation: newborns rise as they grow, volatile beads float higher, and dying ones sink. Tails follow each bead's real past positions.
+
+Click a bead to ride along with it, or press `F` to follow the next one born. You can still orbit and zoom. A readout shows its age, the most time it can have left, its bonds and its scars (broken bonds, as notches on its life bar). Bonds broken before the page was opened aren't known, so an older bead's count says "or more". When the bead dies the view stays a moment, says what it died of, and lets go; Esc or **Let go** does so at any time. Opening `?view=3d&follow=<bead id>` (or the start of an id) goes straight to one bead.
 
 ### UI Panel
 A mini-status bar in the header shows population, bonds, and current season at a glance. Click the gear icon to open the slide-out control panel, which contains collapsible accordion sections:

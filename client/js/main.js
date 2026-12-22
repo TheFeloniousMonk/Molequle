@@ -9,6 +9,7 @@ import { UI } from './ui.js';
 import { DEFAULT_CONFIG } from './params.js';
 import { ELEMENT_NAMES } from './elements.js';
 import { FpsMeter } from './fps.js';
+import { LifeLog } from './lifelog.js';
 
 // Earlier defaults of trailDecayRate (1.x, 2.0.0–2.0.2), migrated on load
 const PREVIOUS_TRAIL_DECAY_DEFAULTS = [0.003, 0.0015];
@@ -23,6 +24,7 @@ let view3d = null;     // created the first time the 3D view is opened
 let show3d = false;
 let effectsQuality = 'full';   // full | light | minimal (3D view only; kept per browser)
 let fpsMeter = null;
+const lifeLog = new LifeLog();   // broken bonds and deaths, for the 3D view's bead readout
 let startTime = Date.now();
 let running = false;
 let lastFrameTime = 0;
@@ -39,7 +41,10 @@ async function init() {
   renderer = new Renderer(mainCanvas, { dev });
   eventSystem = new EventSystem();
   sim = new Simulation({
-    onEvent: (type, tick, data) => eventSystem.logEvent(type, tick, data),
+    onEvent: (type, tick, data) => {
+      eventSystem.logEvent(type, tick, data);
+      lifeLog.record(type, tick, data);
+    },
     onBondBreak: (x1, y1, x2, y2) => renderer.addBondBreakFlash(x1, y1, x2, y2),
   });
   // Read sim state at call time — reset/new run/restore replace its parts
@@ -64,6 +69,8 @@ async function init() {
     sim.reset();
     console.log(`Fresh start: seed ${sim.seed}, ${sim.entities.length} entities`);
   }
+
+  lifeLog.begin(sim.tick);
 
   try {
     effectsQuality = localStorage.getItem('molequle-3d-effects') || effectsQuality;
@@ -108,7 +115,12 @@ async function init() {
   fpsMeter.visible = dev;
   if (dev) Object.assign(window.__molequleDev, { sim, renderer, setView3D });
   document.getElementById('view-btn').addEventListener('click', () => setView3D(!show3d));
-  if (query.get('view') === '3d') setView3D(true);
+  if (query.get('view') === '3d') {
+    setView3D(true).then(() => {
+      // &follow=<bead id, or the start of one> rides along with that bead
+      if (view3d && query.get('follow')) view3d.follow.followId(query.get('follow'));
+    });
+  }
 
   // Keyboard controls
   document.addEventListener('keydown', handleKeyboard);
@@ -126,6 +138,7 @@ function startNewRun(newSeed) {
   startTime = Date.now();
   renderer.clearTrails();
   sim.newRun(newSeed);
+  lifeLog.begin(sim.tick);
   if (ui) ui.syncFromConfig(sim.config);
   console.log(`New run: seed ${sim.seed}, ${sim.entities.length} entities`);
   eventSystem.requestSave();
@@ -136,6 +149,7 @@ function resetSimulation() {
   startTime = Date.now();
   renderer.clearTrails();
   sim.reset();
+  lifeLog.begin(sim.tick);
   console.log(`Reset: seed ${sim.seed}, ${sim.entities.length} entities`);
 }
 
@@ -150,7 +164,7 @@ async function setView3D(on) {
     button.disabled = true;
     try {
       const { View3D } = await import('./view3d.js');
-      view3d = new View3D(document.getElementById('canvas-container'), renderer);
+      view3d = new View3D(document.getElementById('canvas-container'), renderer, lifeLog);
       view3d.setQuality(effectsQuality);
       if (renderer.dev) window.__molequleDev.view3d = view3d;
     } catch (err) {
@@ -201,6 +215,12 @@ function handleKeyboard(e) {
     }
     case '3':
       setView3D(!show3d);
+      break;
+    case 'f':
+      if (show3d && !e.ctrlKey && !e.metaKey) view3d.follow.followNewborn();
+      break;
+    case 'escape':
+      if (show3d) view3d.follow.release();
       break;
     case 'r':
       resetSimulation();
