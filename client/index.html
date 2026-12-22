@@ -24,6 +24,7 @@
         <span class="mini-stat-sep">&middot;</span>
         <span class="mini-stat"><span id="mini-season" class="mini-val">&mdash;</span></span>
       </div>
+      <button id="view-btn" aria-label="Switch between 2D and 3D view" title="Switch between 2D and 3D view (3)">3D</button>
       <button id="gear-btn" aria-label="Toggle control panel">&#9881;</button>
     </div>
   </header>
@@ -43,6 +44,8 @@
     </div>
   </div>
 
+  <!-- Three.js for the 3D view; fetched only when that view is opened -->
+  <script type="importmap">{ "imports": { "three": "./lib/three/three.module.js" } }</script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

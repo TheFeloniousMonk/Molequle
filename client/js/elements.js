@@ -3,6 +3,17 @@
 // Each element maps an entity's hue (its "biography" color, 0-360) onto a
 // color ramp and defines how the material reacts to light: glow, highlight,
 // shadow, opacity, and how bonds, trails, and weather are tinted.
+//
+// `view3d` is the same material for the 3D view's lit spheres (view3d.js):
+//   metalness, roughness, reflection   how it mirrors the surroundings
+//   selfLight, core, coreWhite         its own light: overall, a hot spot facing
+//                                      the viewer (0-1), and how hot it burns:
+//                                      through coreTint (default white) to white
+//   coreGain                           how bright the hot spot is
+//   rim                                bright edge in rimTint
+//   alpha                              body opacity (edges stay opaque)
+//   halo, bondLight                    glow around beads; how much bonds shine
+//   tail                               strength of the tail behind a moving bead
 
 export const ELEMENT_NAMES = ['bioluminescent', 'ice', 'fire', 'metallic'];
 
@@ -24,6 +35,7 @@ export const ELEMENTS = {
     bloomTint: [220, 170, 70],
     rimTint: [130, 160, 255],
     stormFx: 'cloud',
+    view3d: { metalness: 0, roughness: 0.28, reflection: 0.7, selfLight: 0.55, core: 0.45, coreWhite: 0.3, rim: 0.08, alpha: 1, halo: 1.1, tail: 0.4, bondLight: 0.1 },
   },
   ice: {
     label: 'Ice',
@@ -47,6 +59,7 @@ export const ELEMENTS = {
     bloomTint: [150, 220, 255],
     rimTint: [190, 235, 255],
     stormFx: 'frost',
+    view3d: { metalness: 0, roughness: 0.06, reflection: 1.3, selfLight: 0.25, core: 0, coreWhite: 0, rim: 1.0, alpha: 0.58, halo: 0.5, tail: 0.3, bondLight: 0.12 },
   },
 
   fire: {
@@ -71,6 +84,7 @@ export const ELEMENTS = {
     bloomTint: [255, 150, 60],
     rimTint: [255, 120, 60],
     stormFx: 'embers',
+    view3d: { metalness: 0, roughness: 1, reflection: 0.05, selfLight: 0.4, core: 1, coreWhite: 1.15, coreTint: [255, 176, 40], coreGain: 1.8, rim: 0, alpha: 1, halo: 1.2, tail: 0.5, bondLight: 0.3 },
   },
 
   metallic: {
@@ -101,6 +115,7 @@ export const ELEMENTS = {
     bloomTint: [230, 205, 140],
     rimTint: [200, 215, 255],
     stormFx: 'sparks',
+    view3d: { metalness: 1, roughness: 0.16, reflection: 1.7, selfLight: 0.06, core: 0, coreWhite: 0, rim: 0.06, alpha: 1, halo: 0.3, tail: 0.28, bondLight: 0.02 },
   },
 
 

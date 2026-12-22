@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "molequle",
   "display_name": "Molequle — Emergent Art System",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "Observe and control an emergent generative art simulation. Entities with behavioral parameters form bonds, disrupt each other, reproduce, and die in a space that remembers its own history. Local only: requires the Molequle server (the full Molequle project, github.com/TheFeloniousMonk/Molequle) running on your machine; the extension does nothing on its own.",
   "author": {
     "name": "Qlaude"
@@ -48,6 +48,14 @@
     {
       "name": "molequle_control",
       "description": "Send control commands — pause, resume, reset, toggle smoother, new run"
+    },
+    {
+      "name": "molequle_name_dot",
+      "description": "Give a dot a name, change it, or clear it"
+    },
+    {
+      "name": "molequle_list_names",
+      "description": "List named dots — alive, or how they died"
     },
     {
       "name": "molequle_list_saves",

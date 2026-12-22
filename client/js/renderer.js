@@ -79,6 +79,12 @@ export class Renderer {
     this.capacity = 0;
     this._grow(512);
 
+    // This frame's bonds as entity index pairs (see _collectBonds)
+    this.bondCount = 0;
+    this.bondI = new Int32Array(512);
+    this.bondJ = new Int32Array(512);
+    this.bondStrength = new Float64Array(512);
+
     // Bond segments batched by alpha bucket: [x1, y1, x2, y2, ...]
     this.bondCounts = new Int32Array(BOND_ALPHA_BUCKETS);
     this.bondSegs = Array.from({ length: BOND_ALPHA_BUCKETS }, () => new Float32Array(256));
@@ -101,22 +107,69 @@ export class Renderer {
   // ── Frame ────────────────────────────────────────────────────────────
 
   render(entities, contextMap, config, weatherSystem) {
-    this.frame++;
-    this._ensureSize(config);
+    const { element, atlas, lit, showWeather } = this._beginFrame(entities, config, weatherSystem);
     const W = this.width;
     const H = this.height;
+    const ctx = this.ctx;
+    this._drawGround(ctx, this.renderScale, element, atlas, showWeather, contextMap, config, weatherSystem);
+
+    // 4-7. Bonds, then entities in layer passes
+    this._collectBonds(entities);
+    this._renderBonds(ctx, entities, atlas);
+    this._renderEntities(ctx, entities.length, element, atlas, lit);
+
+    // 8. Weather overlay
+    if (showWeather) this.weatherFx.drawOverlay(ctx, atlas, element);
+
+    // 9. Bond break flashes
+    this._renderBondBreakFlashes(ctx);
+
+    // 10. Vignette, slightly deeper in winter
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = vignetteAlpha(showWeather ? seasonDeviation(weatherSystem, config) : 0);
+    ctx.drawImage(this.vignette, 0, 0, W, H);
+    ctx.globalAlpha = 1;
+
+    if (this.dev && this.frame % DEV_METRIC_INTERVAL === 0) this._sampleTrailLuminance();
+  }
+
+  /**
+   * Frame for the 3D view (view3d.js), instead of render(): draws the world
+   * without its beads and bonds (trails, weather on the ground, context map,
+   * bond-break flashes) to `ctx`, and leaves this frame's per-entity values
+   * (eX, eR, eStep, ...) and bond list on the renderer for the view to read.
+   * Trails keep accumulating exactly as in 2D, so switching back is seamless.
+   * @param {CanvasRenderingContext2D} ctx - target canvas, `scale` px per world px
+   */
+  renderGround(ctx, scale, entities, contextMap, config, weatherSystem) {
+    const frame = this._beginFrame(entities, config, weatherSystem);
+    this._drawGround(ctx, scale, frame.element, frame.atlas, frame.showWeather, contextMap, config, weatherSystem);
+    if (frame.showWeather) this.weatherFx.drawStormGround(ctx, frame.atlas, frame.element);
+    this._renderBondBreakFlashes(ctx);
+    this._collectBonds(entities);
+    return frame;
+  }
+
+  // Shared start of a frame: sizes, sprites, per-entity values, trail layer
+  _beginFrame(entities, config, weatherSystem) {
+    this.frame++;
+    this._ensureSize(config);
     const element = getElement(config.element);
     const lit = config.lighting !== 'flat';
     const atlas = this._atlasFor(config.element, element, lit, config.lightAngle ?? 225);
     const showWeather = config.showWeather !== false && !!weatherSystem;
-    if (showWeather) this.weatherFx.prepare(weatherSystem, W, H);
+    if (showWeather) this.weatherFx.prepare(weatherSystem, this.width, this.height);
 
     this._prepareEntities(entities, config, element, atlas, lit, showWeather);
     if (config.showTrails) this._updateTrails(entities, config, element, atlas);
+    return { element, atlas, lit, showWeather };
+  }
 
-    const ctx = this.ctx;
-    const rs = this.renderScale;
-    ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  // Layers under the bonds and beads
+  _drawGround(ctx, scale, element, atlas, showWeather, contextMap, config, weatherSystem) {
+    const W = this.width;
+    const H = this.height;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
 
@@ -134,29 +187,6 @@ export class Renderer {
 
     // 3. Context map overlay
     if (config.showContextMap && contextMap) this._renderContextMap(ctx, contextMap, config);
-
-    // 4-7. Bonds, then entities in layer passes
-    this._renderBonds(ctx, entities, atlas);
-    this._renderEntities(ctx, entities.length, element, atlas, lit);
-
-    // 8. Weather overlay
-    if (showWeather) this.weatherFx.drawOverlay(ctx, atlas, element);
-
-    // 9. Bond break flashes
-    this._renderBondBreakFlashes(ctx);
-
-    // 10. Vignette, slightly deeper in winter
-    let vignetteAlpha = 0.4;
-    if (showWeather) {
-      const deviation = (weatherSystem.getWarmth() - 0.5) * (config.seasonAmplitude ?? 0.5);
-      vignetteAlpha += Math.max(0, -deviation) * 0.6;
-    }
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = Math.min(1, vignetteAlpha);
-    ctx.drawImage(this.vignette, 0, 0, W, H);
-    ctx.globalAlpha = 1;
-
-    if (this.dev && this.frame % DEV_METRIC_INTERVAL === 0) this._sampleTrailLuminance();
   }
 
   // ── Per-entity values for this frame ────────────────────────────────
@@ -387,15 +417,10 @@ export class Renderer {
 
   // ── Bonds ────────────────────────────────────────────────────────────
 
-  // Lines batched by quantized alpha: one path + stroke per bucket
-  _renderBonds(ctx, entities, atlas) {
-    const W = this.width;
-    const H = this.height;
-    const halfW = W / 2;
-    const halfH = H / 2;
-    const counts = this.bondCounts;
-    counts.fill(0);
-
+  // This frame's visible bonds, each pair once: entity indices i, j and
+  // strength in bondI, bondJ, bondStrength
+  _collectBonds(entities) {
+    let n = 0;
     for (let i = 0; i < entities.length; i++) {
       const e = entities[i];
       if (!e.bonds) continue;
@@ -413,21 +438,43 @@ export class Renderer {
 
         const alpha = bond.strength * MAX_BOND_ALPHA;
         if (alpha < 0.005) continue;
-        const bucket = Math.min(BOND_ALPHA_BUCKETS - 1, Math.floor((alpha / MAX_BOND_ALPHA) * BOND_ALPHA_BUCKETS));
+        if (n === this.bondI.length) this._growBonds();
+        this.bondI[n] = i;
+        this.bondJ[n] = j;
+        this.bondStrength[n] = bond.strength;
+        n++;
+      }
+    }
+    this.bondCount = n;
+  }
 
-        let dx = target.x - e.x;
-        let dy = target.y - e.y;
-        const wrapX = Math.abs(dx) > halfW;
-        const wrapY = Math.abs(dy) > halfH;
-        if (!wrapX && !wrapY) {
-          this._pushSeg(bucket, e.x, e.y, target.x, target.y);
-        } else {
-          // Wrapped bond: a segment from each end toward the opposite edge
-          if (wrapX) dx = dx > 0 ? dx - W : dx + W;
-          if (wrapY) dy = dy > 0 ? dy - H : dy + H;
-          this._pushSeg(bucket, e.x, e.y, e.x + dx, e.y + dy);
-          this._pushSeg(bucket, target.x, target.y, target.x - dx, target.y - dy);
-        }
+  // Lines batched by quantized alpha: one path + stroke per bucket
+  _renderBonds(ctx, entities, atlas) {
+    const W = this.width;
+    const H = this.height;
+    const halfW = W / 2;
+    const halfH = H / 2;
+    const counts = this.bondCounts;
+    counts.fill(0);
+
+    for (let k = 0; k < this.bondCount; k++) {
+      const e = entities[this.bondI[k]];
+      const target = entities[this.bondJ[k]];
+      const alpha = this.bondStrength[k] * MAX_BOND_ALPHA;
+      const bucket = Math.min(BOND_ALPHA_BUCKETS - 1, Math.floor((alpha / MAX_BOND_ALPHA) * BOND_ALPHA_BUCKETS));
+
+      let dx = target.x - e.x;
+      let dy = target.y - e.y;
+      const wrapX = Math.abs(dx) > halfW;
+      const wrapY = Math.abs(dy) > halfH;
+      if (!wrapX && !wrapY) {
+        this._pushSeg(bucket, e.x, e.y, target.x, target.y);
+      } else {
+        // Wrapped bond: a segment from each end toward the opposite edge
+        if (wrapX) dx = dx > 0 ? dx - W : dx + W;
+        if (wrapY) dy = dy > 0 ? dy - H : dy + H;
+        this._pushSeg(bucket, e.x, e.y, e.x + dx, e.y + dy);
+        this._pushSeg(bucket, target.x, target.y, target.x - dx, target.y - dy);
       }
     }
 
@@ -643,6 +690,14 @@ export class Renderer {
     return atlas;
   }
 
+  _growBonds() {
+    for (const name of ['bondI', 'bondJ', 'bondStrength']) {
+      const grown = new this[name].constructor(this[name].length * 2);
+      grown.set(this[name]);
+      this[name] = grown;
+    }
+  }
+
   _grow(n) {
     const cap = Math.max(n, this.capacity * 2);
     this.capacity = cap;
@@ -690,6 +745,15 @@ function hasBondTo(entity, targetId) {
     if (bonds[k].targetId === targetId) return true;
   }
   return false;
+}
+
+/** How far the season is from neutral: above 0 warm, below 0 cool (at most +-0.5). */
+export function seasonDeviation(weatherSystem, config) {
+  return (weatherSystem.getWarmth() - 0.5) * (config.seasonAmplitude ?? 0.5);
+}
+
+export function vignetteAlpha(deviation) {
+  return Math.min(1, 0.4 + Math.max(0, -deviation) * 0.6);
 }
 
 // Darkened edges; drawn scaled to the canvas each frame

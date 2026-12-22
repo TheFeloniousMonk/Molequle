@@ -158,6 +158,28 @@ body {
   border-color: var(--border-hover);
 }
 
+#view-btn {
+  height: 24px;
+  padding: 0 9px;
+  background: none;
+  border: 1px solid var(--border-hover);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+#view-btn:hover {
+  color: var(--text-accent);
+}
+
+#view-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* ── Canvas ── */
 
 #canvas-container {
@@ -199,6 +221,227 @@ body {
 
 #main-canvas {
   z-index: 2;
+}
+
+/* 3D view: fills the container at any shape, in place of the 2D canvas */
+#canvas-container #view3d-canvas {
+  display: none;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: auto;
+  cursor: grab;
+  touch-action: none;
+}
+
+#canvas-container.view-3d #view3d-canvas {
+  display: block;
+}
+
+#canvas-container.view-3d #main-canvas {
+  visibility: hidden;
+}
+
+/* Darkened edges over the 3D view, as in 2D */
+#view3d-vignette {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 25%, rgba(0, 0, 0, 0.12) 60%, rgba(0, 0, 0, 0.6) 100%);
+  pointer-events: none;
+}
+
+.view-3d #view3d-vignette {
+  display: block;
+}
+
+#canvas-container #view3d-canvas.over-bead {
+  cursor: pointer;
+}
+
+/* Readout of the followed bead */
+#bead-readout,
+#bead-hint {
+  display: none;
+  position: absolute;
+  left: 12px;
+  z-index: 3;
+  background: var(--bg-panel);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.view-3d #bead-readout.open {
+  display: block;
+}
+
+#bead-readout {
+  top: 12px;
+  width: 270px;
+  padding: 10px 12px;
+}
+
+.bead-head {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bead-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bead-name {
+  color: var(--text-value);
+  font-size: 14px;
+}
+
+.bead-id {
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+}
+
+#bead-readout [hidden] {
+  display: none;
+}
+
+.bead-form {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.bead-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  background: var(--slider-track);
+  border: 1px solid var(--border-hover);
+  border-radius: 4px;
+  color: var(--text-value);
+  font: inherit;
+}
+
+/* Names above their beads */
+#bead-labels {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.view-3d #bead-labels {
+  display: block;
+}
+
+#bead-labels span {
+  position: absolute;
+  color: var(--text-value);
+  font-size: 13px;
+  white-space: nowrap;
+  text-shadow: 0 0 3px #000, 0 1px 6px #000;
+  unicode-bidi: isolate;
+}
+
+#bead-labels span[hidden] {
+  display: none;
+}
+
+#bead-readout button {
+  padding: 3px 8px;
+  background: none;
+  border: 1px solid var(--border-hover);
+  border-radius: 4px;
+  color: var(--text-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+#bead-readout dl {
+  display: grid;
+  grid-template-columns: 68px 1fr;
+  gap: 3px 8px;
+}
+
+#bead-readout dd {
+  color: var(--text-value);
+  font-variant-numeric: tabular-nums;
+}
+
+.bead-life {
+  position: relative;
+  height: 6px;
+  margin: 10px 0;
+  background: var(--slider-track);
+  border-radius: 3px;
+}
+
+.bead-lived {
+  height: 100%;
+  background: var(--accent-teal);
+  border-radius: 3px;
+}
+
+/* A scar: a notch at the age it happened */
+.bead-life i {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 12px;
+  background: var(--accent-warm);
+}
+
+.bead-note {
+  color: var(--accent-warm);
+}
+
+.bead-note:not(:empty) {
+  margin-top: 8px;
+}
+
+/* Shown for a few seconds when the 3D view opens */
+#bead-hint {
+  bottom: 44px;
+  padding: 6px 10px;
+  pointer-events: none;
+}
+
+.view-3d #bead-hint {
+  display: block;
+  animation: bead-hint 9s forwards;
+}
+
+.view-3d #bead-readout.open ~ #bead-hint {
+  display: none;
+}
+
+@keyframes bead-hint {
+  0%, 80% { opacity: 1; }
+  100% { opacity: 0; visibility: hidden; }
+}
+
+#fps-meter {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  z-index: 3;
+  padding: 4px 8px;
+  background: var(--bg-panel);
+  border-radius: 4px;
+  color: var(--text-value);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 
 /* ── Panel Overlay (backdrop) ── */
@@ -764,4 +1007,22 @@ input[type="range"]::-moz-range-track {
   .mini-stat:nth-child(n+4) {
     display: none;
   }
+}
+
+/* Message over the view, such as why 3D can't open */
+#view-notice {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  max-width: min(520px, calc(100% - 32px));
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: rgba(12, 14, 22, 0.94);
+  color: #e6e8ee;
+  font-size: 14px;
+  line-height: 1.45;
+  cursor: pointer;
 }

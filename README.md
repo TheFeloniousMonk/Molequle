@@ -25,9 +25,11 @@ npm start
 
 Open **http://localhost:3333** in your browser. The simulation starts automatically.
 
+> **The server has no login.** Other devices on your local network can reach it, and so can web pages open on the same computer. Anyone who can reach it can watch and control your world, so run it on a network you trust.
+
 ## Updating
 
-1. Pull the latest code and restart the server (`Ctrl+C`, then `npm start` in `server/`). If the server isn't running in a terminal you can `Ctrl+C`, call `POST /api/flush` first so no trend history is lost.
+1. Pull the latest code and restart the server (`Ctrl+C`, then `npm install` and `npm start` in `server/`). If the server isn't running in a terminal you can `Ctrl+C`, call `POST /api/flush` first so no trend history is lost.
 2. In Claude Desktop, uninstall the Molequle extension and reinstall it from the new `molequle.mcpb`.
 3. Hard-refresh the browser tab (`Ctrl+Shift+R` / `Cmd+Shift+R`) so it loads the new client code.
 
@@ -45,6 +47,23 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed.
 | R | Reset (same seed) |
 | N | New run (random seed) |
 | E | Cycle element (bioluminescent → ice → fire → metallic) |
+| 3 | Switch between 2D and 3D view |
+| F | Follow the next bead born (3D view) |
+| Esc | Let go of the followed bead (3D view) |
+
+### 3D view
+
+![3D view, bioluminescent, with a storm](docs/screenshots/3d.jpg)
+
+The **3D** button in the header (or the `3` key, or opening `http://localhost:3333/?view=3d`) draws the same live world in space. Drag to orbit, scroll to zoom, right-drag to pan. All four elements work in it, the floor is the 2D view's trail layer, and storms, lightning, blooms and currents happen in the air above it. Three.js is included in `client/lib/three` and loads only when the view is opened.
+
+**3D needs graphics acceleration.** 2D is the default and doesn't, so on a machine without a graphics card, stay in 2D: you miss nothing of the simulation. 3D needs a browser with WebGL 2 and hardware acceleration switched on. If either is missing, Molequle says so and stays in 2D while the world keeps running. For weaker GPUs, set **3D Effects** under Toggles to Light or Minimal. So far 3D has been measured on one desktop PC with an NVIDIA RTX 3080, at roughly 50 fps with 1,500 beads; other hardware hasn't been measured.
+
+The view only reads the world, so a seed grows the same history whether 3D is on or off. Bead height isn't part of the simulation: newborns rise as they grow, volatile beads float higher, and dying ones sink. Tails follow each bead's real past positions.
+
+Click a bead to ride along with it, or press `F` to follow the next one born. You can still orbit and zoom. A readout shows its age, the most time it can have left, its bonds and its scars (broken bonds, as notches on its life bar). Bonds broken before the page was opened aren't known, so an older bead's count says "or more". When the bead dies the view stays a moment, says what it died of, and lets go; Esc or **Let go** does so at any time. Opening `?view=3d&follow=<bead id>` (or the start of an id, or a name) goes straight to one bead.
+
+**Names.** Press **Name** in the readout to name the bead you are riding, or use the API or the MCP tools, which also take `oldest`, `newest`, `bonded` or `random` for a dot. Names float above their beads, are saved with the world, and stay with a bead after it dies. They are labels only: up to 40 characters in any script, never part of the simulation. **New Run** starts without names; **Reset** keeps them, since the same dots are born again.
 
 ### UI Panel
 A mini-status bar in the header shows population, bonds, and current season at a glance. Click the gear icon to open the slide-out control panel, which contains collapsible accordion sections:
@@ -71,6 +90,7 @@ The server exposes a REST API for observing and controlling the simulation remot
 | `GET /api/metrics` | Time series of population, bonds, and parameter averages |
 | `GET /api/history` | Accumulated context map data |
 | `GET /api/config` | Current configuration values |
+| `GET /api/names` | Named dots: alive (age, bonds) or how they died |
 | `GET /api/saves` | List of saved state files |
 | `GET /api/load` | Load most recent saved state |
 | `GET /api/param-ranges` | Tunable parameters with type, range or allowed values, and default |
@@ -79,6 +99,7 @@ The server exposes a REST API for observing and controlling the simulation remot
 | Endpoint | Description |
 |----------|-------------|
 | `POST /api/params` | Queue parameter changes (e.g., `{"maxPopulation": 300}`) |
+| `POST /api/names` | Name a dot: `{"dot": "newest", "name": "Ember"}`; an empty name clears it |
 | `POST /api/control` | Send control commands (see below) |
 | `POST /api/flush` | Save trend history and the weather log to disk now (call before stopping the server) |
 
@@ -217,7 +238,7 @@ The extension is a small Python stdio server, `mcp/server/main.py`. Any MCP clie
 
 ```bash
 cd mcp
-pip install --target lib mcp httpx
+pip install --target lib -r requirements.txt
 npx @anthropic-ai/mcpb pack . ../molequle.mcpb
 ```
 
@@ -232,6 +253,8 @@ npx @anthropic-ai/mcpb pack . ../molequle.mcpb
 | `molequle_get_config` | Get current configuration values |
 | `molequle_set_params` | Adjust simulation parameters remotely |
 | `molequle_control` | Pause, resume, reset, toggle smoother, start new run |
+| `molequle_name_dot` | Give a dot a name, change it, or clear it |
+| `molequle_list_names` | List named dots: alive, or how they died |
 | `molequle_list_saves` | List saved state files |
 
 The Molequle server must be running for the MCP tools to work.
@@ -272,11 +295,20 @@ emergent-system/
       sprites.js      Pre-rendered entity sprite atlases (glow, lit body, highlight)
       elements.js     Element materials: color ramps and lighting properties
       weather-fx.js   Weather visuals (storm, bloom, current, season effects)
+      view3d.js       3D view: scene, beads, bonds, floor, camera (Three.js)
+      effects3d.js    3D effects: storms, lightning, tails, snapping bonds, weather
+      follow3d.js     Following one bead, and its readout
+      labels3d.js     Names floating above beads
+      names.js        Names for dots: cleaning, lookup, save format (shared with server)
+      lifelog.js      What the page has seen of each bead's life (scars, deaths)
+      graphics.js     Checks whether the browser can draw 3D, and says so if not
+      fps.js          Frame-rate readout
       events.js       Event logging and server communication
       ui.js           Control panel, sliders, charts
       weather.js      Seasonal cycles, currents, blooms, storms
       prng.js         Seeded random number generator
       runheader.js    Run header: physics version and runtime, recorded with every push/save
+    lib/three/        Three.js r188 (MIT), loaded only by the 3D view
   mcp/
     manifest.json     MCPB extension manifest
     server/main.py    Python MCP server (FastMCP)
@@ -286,7 +318,7 @@ emergent-system/
   tools/
     molequle-play.mjs Headless harness CLI (recipes, trace, mathlog, selftest)
     harness.mjs       Headless worlds, state hashes, golden-trace definitions
-  tests/              Golden traces, dmath accuracy, chaos/resume, legacy, lint guard
+  tests/              Golden traces, dmath accuracy, chaos/resume, legacy, names, lint guard
   .github/workflows/  Determinism CI (Node 22/24 x Linux/Windows/macOS)
   docs/screenshots/   Element screenshots
   CHANGELOG.md

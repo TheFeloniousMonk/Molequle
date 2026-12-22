@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import { Simulation } from '../client/js/sim.js';
 import { DEFAULT_CONFIG } from '../client/js/params.js';
 import { buildRunHeader } from '../client/js/runheader.js';
+import { DotNames } from '../client/js/names.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(here, '..');
@@ -78,14 +79,20 @@ export function saveWorld(sim) {
     runTime: 0,
     weatherSave: sim.weatherSystem.serialize(),
     exact: sim.exactState(),
+    ...(sim.names?.size ? { names: sim.names.toJSON() } : {}),
   };
 }
 
 export function loadWorld(saved, { keepEvents = true } = {}) {
   const events = [];
+  const names = new DotNames(saved.names);   // carried along, for the next save
   const sim = new Simulation({
-    onEvent: keepEvents ? (type, tick, data) => events.push(JSON.parse(JSON.stringify({ type, tick, data }))) : undefined,
+    onEvent: (type, tick, data) => {
+      names.record(type, tick, data);
+      if (keepEvents) events.push(JSON.parse(JSON.stringify({ type, tick, data })));
+    },
   });
+  sim.names = names;
   // A JSON round trip gives the restored world its own copies of everything
   if (!sim.restore(JSON.parse(JSON.stringify(saved)))) throw new Error('save has no entities');
   sim.events = events;

@@ -8,6 +8,10 @@ import { EventSystem } from './events.js';
 import { UI } from './ui.js';
 import { DEFAULT_CONFIG } from './params.js';
 import { ELEMENT_NAMES } from './elements.js';
+import { FpsMeter } from './fps.js';
+import { LifeLog } from './lifelog.js';
+import { DotNames } from './names.js';
+import { checkGraphics, showNotice } from './graphics.js';
 
 // Earlier defaults of trailDecayRate (1.x, 2.0.0–2.0.2), migrated on load
 const PREVIOUS_TRAIL_DECAY_DEFAULTS = [0.003, 0.0015];
@@ -18,6 +22,14 @@ let sim = null;
 let renderer = null;
 let eventSystem = null;
 let ui = null;
+let slow3DAccepted = false;   // told that 3D would be slow here, and asked again
+let view3d = null;     // created the first time the 3D view is opened
+let show3d = false;
+let effectsQuality = 'full';   // full | light | minimal (3D view only; kept per browser)
+let fpsMeter = null;
+const lifeLog = new LifeLog();   // broken bonds and deaths, for the 3D view's bead readout
+const names = new DotNames();    // names given to dots, on the page or through the API
+let pausedFrames = 0;
 let startTime = Date.now();
 let running = false;
 let lastFrameTime = 0;
@@ -26,18 +38,25 @@ let lastFrameTime = 0;
 
 async function init() {
   const mainCanvas = document.getElementById('main-canvas');
+  const query = new URLSearchParams(location.search);
+  const dev = query.has('dev');
 
-  // ?dev in the URL samples trail-layer luminance into window.__molequleDev
-  renderer = new Renderer(mainCanvas, { dev: new URLSearchParams(location.search).has('dev') });
+  // ?dev in the URL samples trail-layer luminance into window.__molequleDev,
+  // exposes the running simulation there, and shows the frame rate in 2D too
+  renderer = new Renderer(mainCanvas, { dev });
   eventSystem = new EventSystem();
   sim = new Simulation({
-    onEvent: (type, tick, data) => eventSystem.logEvent(type, tick, data),
+    onEvent: (type, tick, data) => {
+      eventSystem.logEvent(type, tick, data);
+      lifeLog.record(type, tick, data);
+      names.record(type, tick, data);
+    },
     onBondBreak: (x1, y1, x2, y2) => renderer.addBondBreakFlash(x1, y1, x2, y2),
   });
   // Read sim state at call time — reset/new run/restore replace its parts
   eventSystem.setStateProvider(() => ({
     entities: sim.entities, contextMap: sim.contextMap, config: sim.config, tick: sim.tick,
-    seed: sim.seed, smoother: sim.config.smoother, startTime, weatherSystem: sim.weatherSystem,
+    seed: sim.seed, smoother: sim.config.smoother, startTime, weatherSystem: sim.weatherSystem, names,
     exactState: () => sim.exactState()
   }));
 
@@ -56,6 +75,18 @@ async function init() {
     sim.reset();
     console.log(`Fresh start: seed ${sim.seed}, ${sim.entities.length} entities`);
   }
+
+  lifeLog.begin(sim.tick);
+  names.restore(savedState?.names);
+  // Kept right away, so a name isn't lost to a reload before the next autosave
+  names.onChange = () => {
+    eventSystem.requestStatePush();
+    eventSystem.requestSave();
+  };
+
+  try {
+    effectsQuality = localStorage.getItem('molequle-3d-effects') || effectsQuality;
+  } catch { /* storage blocked: the default is fine */ }
 
   // Initialize UI
   ui = new UI(sim.config, {
@@ -80,8 +111,28 @@ async function init() {
     },
     onToggleContextMap: () => {
       sim.config.showContextMap = !sim.config.showContextMap;
+    },
+    effectsQuality,
+    onEffectsQuality: (value) => {
+      effectsQuality = value;
+      if (view3d) view3d.setQuality(value);
+      try {
+        localStorage.setItem('molequle-3d-effects', value);
+      } catch { /* not kept, still applied */ }
     }
   });
+
+  // 2D/3D switch (?view=3d opens in 3D)
+  fpsMeter = new FpsMeter(document.getElementById('canvas-container'));
+  fpsMeter.visible = dev;
+  if (dev) Object.assign(window.__molequleDev, { sim, renderer, setView3D });
+  document.getElementById('view-btn').addEventListener('click', () => setView3D(!show3d));
+  if (query.get('view') === '3d') {
+    setView3D(true).then(() => {
+      // &follow=<bead id, the start of one, or a name> rides along with that bead
+      if (show3d && query.get('follow')) view3d.follow.followDot(query.get('follow'));
+    });
+  }
 
   // Keyboard controls
   document.addEventListener('keydown', handleKeyboard);
@@ -99,6 +150,8 @@ function startNewRun(newSeed) {
   startTime = Date.now();
   renderer.clearTrails();
   sim.newRun(newSeed);
+  lifeLog.begin(sim.tick);
+  names.restore([]);   // other dots
   if (ui) ui.syncFromConfig(sim.config);
   console.log(`New run: seed ${sim.seed}, ${sim.entities.length} entities`);
   eventSystem.requestSave();
@@ -109,7 +162,52 @@ function resetSimulation() {
   startTime = Date.now();
   renderer.clearTrails();
   sim.reset();
+  lifeLog.begin(sim.tick);
+  names.rewind();
   console.log(`Reset: seed ${sim.seed}, ${sim.entities.length} entities`);
+}
+
+// ── 2D/3D switch ───────────────────────────────────────────────────────
+
+// The view only changes how the world is drawn. It isn't part of the config,
+// so it is never saved with a world or recorded in its run header.
+async function setView3D(on) {
+  const button = document.getElementById('view-btn');
+  if (button.disabled) return;   // still loading
+  if (on && !view3d) {
+    const container = document.getElementById('canvas-container');
+    const graphics = checkGraphics();
+    if (graphics === 'none') return no3D(button, container);
+    if (graphics === 'software' && !slow3DAccepted && !renderer.dev) {
+      slow3DAccepted = true;
+      showNotice(container, '3D needs graphics acceleration, and this browser is drawing without it, so it would be very slow. '
+        + 'You are still in 2D and the world keeps running. Press 3D again to open it anyway.');
+      return;
+    }
+    button.disabled = true;
+    try {
+      const { View3D } = await import('./view3d.js');
+      view3d = new View3D(container, renderer, lifeLog, names);
+      view3d.setQuality(effectsQuality);
+      if (renderer.dev) window.__molequleDev.view3d = view3d;
+    } catch (err) {
+      console.error('3D view unavailable:', err);
+      return no3D(button, container);
+    }
+    button.disabled = false;
+  }
+  show3d = on;
+  document.getElementById('canvas-container').classList.toggle('view-3d', on);
+  button.textContent = on ? '2D' : '3D';   // the view a click switches to
+  fpsMeter.visible = on || renderer.dev;
+}
+
+function no3D(button, container) {
+  button.disabled = true;   // 2D carries on
+  button.textContent = 'No 3D';
+  button.title = '3D view unavailable: it needs WebGL 2 and graphics acceleration';
+  showNotice(container, '3D could not start: it needs a browser with WebGL 2 and graphics acceleration. '
+    + 'You are still in 2D and the world keeps running.');
 }
 
 // ── Keyboard handler ───────────────────────────────────────────────────
@@ -144,6 +242,15 @@ function handleKeyboard(e) {
       if (ui) ui.syncFromConfig(config);
       break;
     }
+    case '3':
+      setView3D(!show3d);
+      break;
+    case 'f':
+      if (show3d && !e.ctrlKey && !e.metaKey) view3d.follow.followNewborn();
+      break;
+    case 'escape':
+      if (show3d) view3d.follow.release();
+      break;
     case 'r':
       resetSimulation();
       break;
@@ -188,6 +295,8 @@ function simulationTick() {
 // ── Server polling ─────────────────────────────────────────────────────
 
 async function pollServer() {
+  pollNames();
+
   // Poll for parameter changes from API
   const params = await eventSystem.pollPendingParams();
   if (params && Object.keys(params).length > 0) {
@@ -226,19 +335,40 @@ async function pollServer() {
   }
 }
 
+// Names given through the API. The server has already matched each to a dot.
+async function pollNames() {
+  for (const { id, name } of await eventSystem.pollNames()) {
+    const entity = sim.entities.find(e => e.id === id);
+    if (!entity && !names.get(id)) {
+      console.warn(`Can't name ${id}: it is gone`);
+      continue;
+    }
+    const died = entity && !entity.alive
+      ? { tick: sim.tick, age: entity.age, cause: lifeLog.causeOf(entity) || 'unknown' } : null;
+    const error = names.set(id, name, died);
+    if (error) console.warn(`Can't name ${id}: ${error}`);
+  }
+}
+
 // ── Animation loop ─────────────────────────────────────────────────────
 
 function loop(timestamp) {
   if (!running) return;
+  const frameStart = performance.now();
 
   if (!sim.config.paused) {
     for (let i = 0; i < (sim.config.ticksPerFrame || 1); i++) {
       simulationTick();
     }
+  } else if (++pausedFrames % 120 === 0) {
+    pollNames();   // names can be given to a paused world too
   }
 
   // Render every frame regardless of pause
-  renderer.render(sim.entities, sim.contextMap, sim.config, sim.weatherSystem);
+  const simulated = performance.now();
+  (show3d ? view3d : renderer).render(sim.entities, sim.contextMap, sim.config, sim.weatherSystem);
+
+  fpsMeter.frame(frameStart, simulated, performance.now());
 
   // Update UI
   if (ui) {
