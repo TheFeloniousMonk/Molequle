@@ -16,6 +16,10 @@
 - **Follow a bead (3D view).** Click a bead, or press `F` for the next one born,
   and the camera rides along until it dies, with a readout of its age, time
   left, bonds and scars. Esc lets go.
+- **Names for dots.** Name a dot from the 3D readout, `POST /api/names`, or the
+  new MCP tools `molequle_name_dot` and `molequle_list_names`. Names show in
+  the 3D view, are saved with the world and outlive their dots. They are never
+  part of the simulation or its hashes.
 - `?dev` also shows the frame rate in 2D and exposes the running simulation on
   `window.__molequleDev`.
 

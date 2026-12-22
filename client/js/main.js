@@ -10,6 +10,7 @@ import { DEFAULT_CONFIG } from './params.js';
 import { ELEMENT_NAMES } from './elements.js';
 import { FpsMeter } from './fps.js';
 import { LifeLog } from './lifelog.js';
+import { DotNames } from './names.js';
 
 // Earlier defaults of trailDecayRate (1.x, 2.0.0–2.0.2), migrated on load
 const PREVIOUS_TRAIL_DECAY_DEFAULTS = [0.003, 0.0015];
@@ -25,6 +26,8 @@ let show3d = false;
 let effectsQuality = 'full';   // full | light | minimal (3D view only; kept per browser)
 let fpsMeter = null;
 const lifeLog = new LifeLog();   // broken bonds and deaths, for the 3D view's bead readout
+const names = new DotNames();    // names given to dots, on the page or through the API
+let pausedFrames = 0;
 let startTime = Date.now();
 let running = false;
 let lastFrameTime = 0;
@@ -44,13 +47,14 @@ async function init() {
     onEvent: (type, tick, data) => {
       eventSystem.logEvent(type, tick, data);
       lifeLog.record(type, tick, data);
+      names.record(type, tick, data);
     },
     onBondBreak: (x1, y1, x2, y2) => renderer.addBondBreakFlash(x1, y1, x2, y2),
   });
   // Read sim state at call time — reset/new run/restore replace its parts
   eventSystem.setStateProvider(() => ({
     entities: sim.entities, contextMap: sim.contextMap, config: sim.config, tick: sim.tick,
-    seed: sim.seed, smoother: sim.config.smoother, startTime, weatherSystem: sim.weatherSystem,
+    seed: sim.seed, smoother: sim.config.smoother, startTime, weatherSystem: sim.weatherSystem, names,
     exactState: () => sim.exactState()
   }));
 
@@ -71,6 +75,12 @@ async function init() {
   }
 
   lifeLog.begin(sim.tick);
+  names.restore(savedState?.names);
+  // Kept right away, so a name isn't lost to a reload before the next autosave
+  names.onChange = () => {
+    eventSystem.requestStatePush();
+    eventSystem.requestSave();
+  };
 
   try {
     effectsQuality = localStorage.getItem('molequle-3d-effects') || effectsQuality;
@@ -117,8 +127,8 @@ async function init() {
   document.getElementById('view-btn').addEventListener('click', () => setView3D(!show3d));
   if (query.get('view') === '3d') {
     setView3D(true).then(() => {
-      // &follow=<bead id, or the start of one> rides along with that bead
-      if (view3d && query.get('follow')) view3d.follow.followId(query.get('follow'));
+      // &follow=<bead id, the start of one, or a name> rides along with that bead
+      if (view3d && query.get('follow')) view3d.follow.followDot(query.get('follow'));
     });
   }
 
@@ -139,6 +149,7 @@ function startNewRun(newSeed) {
   renderer.clearTrails();
   sim.newRun(newSeed);
   lifeLog.begin(sim.tick);
+  names.restore([]);   // other dots
   if (ui) ui.syncFromConfig(sim.config);
   console.log(`New run: seed ${sim.seed}, ${sim.entities.length} entities`);
   eventSystem.requestSave();
@@ -150,6 +161,7 @@ function resetSimulation() {
   renderer.clearTrails();
   sim.reset();
   lifeLog.begin(sim.tick);
+  names.rewind();
   console.log(`Reset: seed ${sim.seed}, ${sim.entities.length} entities`);
 }
 
@@ -164,7 +176,7 @@ async function setView3D(on) {
     button.disabled = true;
     try {
       const { View3D } = await import('./view3d.js');
-      view3d = new View3D(document.getElementById('canvas-container'), renderer, lifeLog);
+      view3d = new View3D(document.getElementById('canvas-container'), renderer, lifeLog, names);
       view3d.setQuality(effectsQuality);
       if (renderer.dev) window.__molequleDev.view3d = view3d;
     } catch (err) {
@@ -266,6 +278,8 @@ function simulationTick() {
 // ── Server polling ─────────────────────────────────────────────────────
 
 async function pollServer() {
+  pollNames();
+
   // Poll for parameter changes from API
   const params = await eventSystem.pollPendingParams();
   if (params && Object.keys(params).length > 0) {
@@ -304,6 +318,21 @@ async function pollServer() {
   }
 }
 
+// Names given through the API. The server has already matched each to a dot.
+async function pollNames() {
+  for (const { id, name } of await eventSystem.pollNames()) {
+    const entity = sim.entities.find(e => e.id === id);
+    if (!entity && !names.get(id)) {
+      console.warn(`Can't name ${id}: it is gone`);
+      continue;
+    }
+    const died = entity && !entity.alive
+      ? { tick: sim.tick, age: entity.age, cause: lifeLog.causeOf(entity) || 'unknown' } : null;
+    const error = names.set(id, name, died);
+    if (error) console.warn(`Can't name ${id}: ${error}`);
+  }
+}
+
 // ── Animation loop ─────────────────────────────────────────────────────
 
 function loop(timestamp) {
@@ -314,6 +343,8 @@ function loop(timestamp) {
     for (let i = 0; i < (sim.config.ticksPerFrame || 1); i++) {
       simulationTick();
     }
+  } else if (++pausedFrames % 120 === 0) {
+    pollNames();   // names can be given to a paused world too
   }
 
   // Render every frame regardless of pause

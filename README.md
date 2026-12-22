@@ -54,7 +54,9 @@ The **3D** button in the header (or the `3` key, or opening `http://localhost:33
 
 The view only reads the world, so a seed grows the same history whether 3D is on or off. Bead height isn't part of the simulation: newborns rise as they grow, volatile beads float higher, and dying ones sink. Tails follow each bead's real past positions.
 
-Click a bead to ride along with it, or press `F` to follow the next one born. You can still orbit and zoom. A readout shows its age, the most time it can have left, its bonds and its scars (broken bonds, as notches on its life bar). Bonds broken before the page was opened aren't known, so an older bead's count says "or more". When the bead dies the view stays a moment, says what it died of, and lets go; Esc or **Let go** does so at any time. Opening `?view=3d&follow=<bead id>` (or the start of an id) goes straight to one bead.
+Click a bead to ride along with it, or press `F` to follow the next one born. You can still orbit and zoom. A readout shows its age, the most time it can have left, its bonds and its scars (broken bonds, as notches on its life bar). Bonds broken before the page was opened aren't known, so an older bead's count says "or more". When the bead dies the view stays a moment, says what it died of, and lets go; Esc or **Let go** does so at any time. Opening `?view=3d&follow=<bead id>` (or the start of an id, or a name) goes straight to one bead.
+
+**Names.** Press **Name** in the readout to name the bead you are riding, or use the API or the MCP tools, which also take `oldest`, `newest`, `bonded` or `random` for a dot. Names float above their beads, are saved with the world, and stay with a bead after it dies. They are labels only: up to 40 characters in any script, never part of the simulation. **New Run** starts without names; **Reset** keeps them, since the same dots are born again.
 
 ### UI Panel
 A mini-status bar in the header shows population, bonds, and current season at a glance. Click the gear icon to open the slide-out control panel, which contains collapsible accordion sections:
@@ -81,6 +83,7 @@ The server exposes a REST API for observing and controlling the simulation remot
 | `GET /api/metrics` | Time series of population, bonds, and parameter averages |
 | `GET /api/history` | Accumulated context map data |
 | `GET /api/config` | Current configuration values |
+| `GET /api/names` | Named dots: alive (age, bonds) or how they died |
 | `GET /api/saves` | List of saved state files |
 | `GET /api/load` | Load most recent saved state |
 | `GET /api/param-ranges` | Tunable parameters with type, range or allowed values, and default |
@@ -89,6 +92,7 @@ The server exposes a REST API for observing and controlling the simulation remot
 | Endpoint | Description |
 |----------|-------------|
 | `POST /api/params` | Queue parameter changes (e.g., `{"maxPopulation": 300}`) |
+| `POST /api/names` | Name a dot: `{"dot": "7c3b5019", "name": "Sparq"}`; an empty name clears it |
 | `POST /api/control` | Send control commands (see below) |
 | `POST /api/flush` | Save trend history and the weather log to disk now (call before stopping the server) |
 
@@ -242,6 +246,8 @@ npx @anthropic-ai/mcpb pack . ../molequle.mcpb
 | `molequle_get_config` | Get current configuration values |
 | `molequle_set_params` | Adjust simulation parameters remotely |
 | `molequle_control` | Pause, resume, reset, toggle smoother, start new run |
+| `molequle_name_dot` | Give a dot a name, change it, or clear it |
+| `molequle_list_names` | List named dots: alive, or how they died |
 | `molequle_list_saves` | List saved state files |
 
 The Molequle server must be running for the MCP tools to work.

@@ -366,6 +366,18 @@ export class EventSystem {
     }
   }
 
+  // ── Poll for names given to dots (awaited) ─────────────────────────
+
+  async pollNames() {
+    try {
+      const res = await fetch('/api/pending-names');
+      return res.ok ? (await res.json()).names : [];   // servers before 2.2 don't have it
+    } catch (err) {
+      console.warn('EventSystem: failed to poll names', err);
+      return [];
+    }
+  }
+
   // ── Poll for control commands (awaited) ────────────────────────────
 
   async pollControl() {
@@ -405,7 +417,7 @@ export class EventSystem {
   // serializedEntities hold live references (see Entity.serialize) — the
   // returned payload must be stringified in the same synchronous task.
   _buildStatePayload(state, serializedEntities) {
-    const { entities, contextMap, config, tick, seed, smoother, startTime, weatherSystem } = state;
+    const { entities, contextMap, config, tick, seed, smoother, startTime, weatherSystem, names } = state;
     const payload = {
       runHeader: buildRunHeader(seed, config),
       tick,
@@ -417,6 +429,9 @@ export class EventSystem {
       smoother,
       runTime: Date.now() - startTime
     };
+
+    // Names given to dots: beside the entities, not part of them
+    if (names) payload.names = names.toJSON();
 
     // Include weather state for API and persistence
     if (weatherSystem) {

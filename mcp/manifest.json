@@ -50,6 +50,14 @@
       "description": "Send control commands — pause, resume, reset, toggle smoother, new run"
     },
     {
+      "name": "molequle_name_dot",
+      "description": "Give a dot a name, change it, or clear it"
+    },
+    {
+      "name": "molequle_list_names",
+      "description": "List named dots — alive, or how they died"
+    },
+    {
       "name": "molequle_list_saves",
       "description": "List saved state files"
     },

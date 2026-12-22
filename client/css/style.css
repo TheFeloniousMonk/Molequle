@@ -286,13 +286,74 @@ body {
 
 .bead-head {
   display: flex;
+  gap: 6px;
   align-items: center;
   justify-content: space-between;
 }
 
+.bead-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .bead-name {
   color: var(--text-value);
+  font-size: 14px;
+}
+
+.bead-id {
+  color: var(--text-secondary);
   font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+}
+
+#bead-readout [hidden] {
+  display: none;
+}
+
+.bead-form {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.bead-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  background: var(--slider-track);
+  border: 1px solid var(--border-hover);
+  border-radius: 4px;
+  color: var(--text-value);
+  font: inherit;
+}
+
+/* Names above their beads */
+#bead-labels {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.view-3d #bead-labels {
+  display: block;
+}
+
+#bead-labels span {
+  position: absolute;
+  color: var(--text-value);
+  font-size: 13px;
+  white-space: nowrap;
+  text-shadow: 0 0 3px #000, 0 1px 6px #000;
+  unicode-bidi: isolate;
+}
+
+#bead-labels span[hidden] {
+  display: none;
 }
 
 #bead-readout button {

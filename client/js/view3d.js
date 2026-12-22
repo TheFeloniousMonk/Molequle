@@ -18,6 +18,7 @@ import { RAMP_STEPS } from './sprites.js';
 import { seasonDeviation, vignetteAlpha } from './renderer.js';
 import { Effects3D, QUALITY, birthScale } from './effects3d.js';
 import { Follow3D } from './follow3d.js';
+import { Labels3D } from './labels3d.js';
 
 const WORLD_W = 1920;
 const WORLD_H = 1080;
@@ -38,10 +39,12 @@ export class View3D {
    * @param {HTMLElement} container - element the 3D canvas fills
    * @param {Renderer} renderer - the 2D renderer, source of colors, sizes, bonds and trails
    * @param {LifeLog} lifeLog - what is known of each bead's life, for the follow readout
+   * @param {DotNames} names
    */
-  constructor(container, renderer, lifeLog) {
+  constructor(container, renderer, lifeLog, names) {
     this.container = container;
     this.renderer2d = renderer;
+    this.names = names;
 
     this.gl = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.gl.toneMapping = THREE.NeutralToneMapping;
@@ -83,7 +86,8 @@ export class View3D {
     this.height = 0;
     this._resize();
     this.resetCamera();
-    this.follow = new Follow3D(this, lifeLog, WORLD_W, WORLD_H);
+    this.follow = new Follow3D(this, lifeLog, names, WORLD_W, WORLD_H);
+    this.labels = new Labels3D(this, names);
   }
 
   /** Whole floor in frame, seen from above the lower edge. */
@@ -112,6 +116,7 @@ export class View3D {
     this._updateBeads(entities, frame.element, config);
     this.follow.update(entities, config);
     this.controls.update();
+    this.labels.update(entities);
     this._updateBonds(entities);
     this.effects.update({
       entities, heights: this.heights, colors: frame.atlas.colors, element: frame.element, showWeather: frame.showWeather,

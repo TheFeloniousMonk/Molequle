@@ -65,6 +65,7 @@ function mergeParameterHistories(state) {
 
 // Client pushes state to server periodically
 app.post('/api/state', (req, res) => {
+  nameQueue = nameQueue.filter(n => !n.delivered);   // this state has them
   const resendFullHistory = mergeParameterHistories(req.body);
   currentState = req.body;
   currentState.receivedAt = Date.now();
@@ -128,6 +129,7 @@ app.get('/api/config', (req, res) => {
 let PARAM_RANGES = {};
 let DEFAULT_CONFIG = {};
 let normalizePerturb = () => ({ error: 'perturb: server not ready' });
+let naming = null;   // client/js/names.js
 
 // Published for API clients (the MCP server validates against this)
 app.get('/api/param-ranges', (req, res) => {
@@ -207,6 +209,53 @@ app.get('/api/control', (req, res) => {
   } else {
     res.json({ command: null });
   }
+});
+
+// ── Names for dots ────────────────────────────────────────────────────
+// The page owns the names (they are saved with its world). A name given here
+// is matched to a dot in the last state received, and waits for the page.
+let nameQueue = [];   // { id, name, delivered }
+
+// Names as they will be once the page has taken what is queued
+function currentNames() {
+  const names = new Map((currentState?.names || []).map(n => [n.id, n]));
+  for (const { id, name } of nameQueue) {
+    if (name) names.set(id, { ...names.get(id), id, name });
+    else names.delete(id);
+  }
+  return [...names.values()];
+}
+
+app.get('/api/names', (req, res) => {
+  if (!currentState) return res.json({ status: 'no data yet' });
+  res.json({ tick: currentState.tick, names: naming.describeNames(currentNames(), currentState.entities) });
+});
+
+// { dot: id | start of an id | name | oldest | newest | bonded | random, name: text, or '' to clear }
+app.post('/api/names', (req, res) => {
+  const fail = (error) => res.json({ ok: false, error });
+  if (!currentState) return fail('no world is open: open the Molequle page in a browser');
+  const { dot, name = '' } = req.body;
+  if (typeof name !== 'string') return fail('name must be text');
+  const text = naming.cleanName(name);
+  if (name.trim() && !text) return fail('the name has no visible characters');
+
+  const names = currentNames();
+  const { id, error } = naming.resolveDot(dot, currentState.entities, names);
+  if (error) return fail(error);
+  const previous = names.find(n => n.id === id)?.name ?? null;
+  if (!text && !previous) return fail('that dot has no name');
+  if (text && !previous && names.length >= naming.MAX_NAMES) {
+    return fail(`a world can have at most ${naming.MAX_NAMES} names; clear one first`);
+  }
+  nameQueue.push({ id, name: text, delivered: false });
+  res.json({ ok: true, id, name: text || null, previous });
+});
+
+app.get('/api/pending-names', (req, res) => {
+  const names = nameQueue.filter(n => !n.delivered);
+  for (const n of names) n.delivered = true;
+  res.json({ names: names.map(({ id, name }) => ({ id, name })) });
 });
 
 app.get('/api/pending-params', (req, res) => {
@@ -356,17 +405,19 @@ const PORT = process.env.PORT || 3333;
 Promise.all([
   import(pathToFileURL(path.join(__dirname, '../client/js/params.js')).href),
   import(pathToFileURL(path.join(__dirname, '../client/js/chaos.js')).href),
+  import(pathToFileURL(path.join(__dirname, '../client/js/names.js')).href),
 ])
-  .then(([params, chaos]) => {
+  .then(([params, chaos, names]) => {
     PARAM_RANGES = params.PARAM_RANGES;
     DEFAULT_CONFIG = params.DEFAULT_CONFIG;
     normalizePerturb = chaos.normalizePerturb;
+    naming = names;
     // The client only applies keys present in its config: catch a range added without a default
     const orphans = Object.keys(PARAM_RANGES).filter(k => !(k in DEFAULT_CONFIG));
     if (orphans.length) throw new Error(`params.js: ranges without defaults: ${orphans.join(', ')}`);
     app.listen(PORT, () => console.log(`Molequle server running on http://localhost:${PORT}`));
   })
   .catch(err => {
-    console.error('Failed to load client/js/params.js:', err);
+    console.error('Failed to load the shared client modules:', err);
     process.exit(1);
   });

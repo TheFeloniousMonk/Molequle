@@ -4,6 +4,7 @@
 // death and then lets go. Like the rest of the view it only reads the world.
 
 import * as THREE from 'three';
+import { MAX_NAME_LENGTH, resolveDot } from './names.js';
 
 const RIDE_DISTANCE = 190;                 // camera to bead, in world px
 const RIDE_ANGLE = 64 * Math.PI / 180;     // from straight above
@@ -29,10 +30,12 @@ export class Follow3D {
   /**
    * @param {object} view - the View3D: container, canvas, scene, camera, controls, and its bead positions
    * @param {LifeLog} lifeLog
+   * @param {DotNames} names
    */
-  constructor(view, lifeLog, W, H) {
+  constructor(view, lifeLog, names, W, H) {
     this.view = view;
     this.lifeLog = lifeLog;
+    this.names = names;
     this.W = W;
     this.H = H;
     this.bead = null;            // the followed entity
@@ -83,9 +86,9 @@ export class Follow3D {
     this._showReadout();
   }
 
-  /** Follow the entity whose id starts with `prefix`, once it is there. */
-  followId(prefix) {
-    this.wantedId = prefix.toLowerCase();
+  /** Follow a dot by id, start of an id, or name (see resolveDot), from the next frame. */
+  followDot(dot) {
+    this.wanted = dot;
   }
 
   /** Let go: the camera backs off a little and is free again. */
@@ -114,11 +117,12 @@ export class Follow3D {
     this.clock += dt;
     this.entities = entities;
 
-    if (this.wantedId) {
-      const found = entities.find(e => e.id.startsWith(this.wantedId));
-      if (!found) console.warn(`No bead with an id starting ${this.wantedId}`);
-      this.wantedId = null;
+    if (this.wanted) {
+      const { id, error } = resolveDot(this.wanted, entities, this.names.toJSON());
+      const found = entities.find(e => e.id === id);
       if (found) this.follow(found);
+      else console.warn(`Can't follow ${this.wanted}: ${error || 'it is not alive'}`);
+      this.wanted = null;
     }
     this._updateCursor();
     if (this.phase === 'waiting') {
@@ -273,7 +277,15 @@ export class Follow3D {
     const el = document.createElement('div');
     el.id = 'bead-readout';
     el.innerHTML = `
-      <div class="bead-head"><span class="bead-name"></span><button type="button" title="Let go (Esc)">Let go</button></div>
+      <div class="bead-head">
+        <span class="bead-title"><span class="bead-name" dir="auto"></span> <span class="bead-id"></span></span>
+        <button type="button" class="bead-rename"></button>
+        <button type="button" class="bead-release" title="Let go (Esc)">Let go</button>
+      </div>
+      <form class="bead-form" hidden>
+        <input type="text" dir="auto" aria-label="Name of this bead" placeholder="Name, empty to clear" autocomplete="off" spellcheck="false">
+        <button type="submit">Save</button>
+      </form>
       <div class="bead-body">
         <div class="bead-life"><div class="bead-lived"></div></div>
         <dl>
@@ -285,12 +297,30 @@ export class Follow3D {
       </div>
       <div class="bead-note" aria-live="polite"></div>`;
     this.view.container.appendChild(el);
-    el.querySelector('button').addEventListener('click', (e) => {
+    el.querySelector('.bead-release').addEventListener('click', (e) => {
       this.release();
       e.currentTarget.blur();   // or the space bar would press it again
     });
     this.readout = el;
     this.nameEl = el.querySelector('.bead-name');
+    this.idEl = el.querySelector('.bead-id');
+    this.renameEl = el.querySelector('.bead-rename');
+    this.form = el.querySelector('.bead-form');
+    this.input = el.querySelector('input');
+    this.renameEl.addEventListener('click', () => this._editName(this.form.hidden));
+    this.form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this._saveName();
+    });
+    this.input.addEventListener('input', () => {
+      this.input.setCustomValidity('');
+      // Counted in characters, as cleanName() does (maxlength counts UTF-16 units)
+      const chars = Array.from(this.input.value);
+      if (chars.length > MAX_NAME_LENGTH) this.input.value = chars.slice(0, MAX_NAME_LENGTH).join('');
+    });
+    this.input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this._editName(false);
+    });
     this.bodyEl = el.querySelector('.bead-body');
     this.lifeEl = el.querySelector('.bead-life');
     this.livedEl = el.querySelector('.bead-lived');
@@ -307,15 +337,54 @@ export class Follow3D {
     this.readoutTime = -Infinity;   // refresh on the next frame
     this.readout.classList.add('open');
     this.bodyEl.hidden = !this.bead;
-    this.nameEl.textContent = this.bead ? `Bead ${this.bead.id.slice(0, 8)}` : 'Next newborn';
-    this.nameEl.title = this.bead ? this.bead.id : '';
+    this._editName(false);
+    this._updateTitle();
     this.noteEl.textContent = this.bead ? '' : 'Waiting for a birth';
     for (const mark of this.lifeEl.querySelectorAll('i')) mark.remove();
     this.marks = 0;
   }
 
+  // The name with the id beside it, or the id alone
+  _updateTitle() {
+    const name = this.bead && this.names.get(this.bead.id);
+    const id = this.bead ? this.bead.id.slice(0, 8) : '';
+    const text = !this.bead ? 'Next newborn' : name || 'Bead';
+    if (this.nameEl.textContent !== text) this.nameEl.textContent = text;   // text, never markup
+    this.nameEl.title = name || '';
+    this.idEl.textContent = id;
+    this.idEl.title = this.bead ? this.bead.id : '';
+    this.renameEl.hidden = !this.bead;
+    this.renameEl.textContent = name ? 'Rename' : 'Name';
+  }
+
+  _editName(open) {
+    this.form.hidden = !open;
+    this.input.blur();   // gives the keyboard back to the page
+    this.renameEl.blur();
+    if (!open) return;
+    this.input.value = this.names.get(this.bead.id) || '';
+    this.input.setCustomValidity('');
+    this.input.focus();
+    this.input.select();
+  }
+
+  _saveName() {
+    const e = this.bead;
+    const cause = this.lifeLog.causeOf(e);
+    const died = e.alive ? null : { tick: this.tick, age: e.age, cause: cause || 'unknown' };
+    const error = this.names.set(e.id, this.input.value.trim(), died);
+    if (error) {
+      this.input.setCustomValidity(error);
+      this.input.reportValidity();
+      return;
+    }
+    this._editName(false);
+    this._updateTitle();
+  }
+
   _updateReadout(config) {
     this.readoutTime = this.lastTime;
+    this._updateTitle();
     const e = this.bead;
     const maxAge = config.maxAge || 20000;
     const { ticks, complete } = this.lifeLog.breaksOf(e, this.tick);
