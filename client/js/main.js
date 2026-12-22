@@ -21,6 +21,7 @@ let eventSystem = null;
 let ui = null;
 let view3d = null;     // created the first time the 3D view is opened
 let show3d = false;
+let effectsQuality = 'full';   // full | light | minimal (3D view only; kept per browser)
 let fpsMeter = null;
 let startTime = Date.now();
 let running = false;
@@ -64,6 +65,10 @@ async function init() {
     console.log(`Fresh start: seed ${sim.seed}, ${sim.entities.length} entities`);
   }
 
+  try {
+    effectsQuality = localStorage.getItem('molequle-3d-effects') || effectsQuality;
+  } catch { /* storage blocked: the default is fine */ }
+
   // Initialize UI
   ui = new UI(sim.config, {
     onConfigChange: (key, value) => {
@@ -87,6 +92,14 @@ async function init() {
     },
     onToggleContextMap: () => {
       sim.config.showContextMap = !sim.config.showContextMap;
+    },
+    effectsQuality,
+    onEffectsQuality: (value) => {
+      effectsQuality = value;
+      if (view3d) view3d.setQuality(value);
+      try {
+        localStorage.setItem('molequle-3d-effects', value);
+      } catch { /* not kept, still applied */ }
     }
   });
 
@@ -138,6 +151,7 @@ async function setView3D(on) {
     try {
       const { View3D } = await import('./view3d.js');
       view3d = new View3D(document.getElementById('canvas-container'), renderer);
+      view3d.setQuality(effectsQuality);
       if (renderer.dev) window.__molequleDev.view3d = view3d;
     } catch (err) {
       console.error('3D view unavailable:', err);

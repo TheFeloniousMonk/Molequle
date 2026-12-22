@@ -15,11 +15,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../lib/three/OrbitControls.js';
 import { RAMP_STEPS } from './sprites.js';
+import { seasonDeviation, vignetteAlpha } from './renderer.js';
+import { Effects3D, QUALITY, birthScale } from './effects3d.js';
 
 const WORLD_W = 1920;
 const WORLD_H = 1080;
 const BACKGROUND = 0x06070b;
-const MAX_PIXEL_RATIO = 1.5;   // same cap as the 2D canvas
+const WARM = new THREE.Color(1.0, 0.62, 0.36);
+const COOL = new THREE.Color(0.42, 0.6, 1.0);
 const BOND_SIDES = 6;
 
 /** Height of a bead's center: newborns rise as they grow, volatile beads float higher, the dying sink. */
@@ -57,13 +60,21 @@ export class View3D {
     this.controls.maxDistance = 3500;
 
     this.sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    this.scene.add(this.sun, new THREE.HemisphereLight(0xbfd0ff, 0x202028, 0.5));
+    this.sky = new THREE.HemisphereLight(0xffffff, 0x202028, 0.5);
+    this.scene.add(this.sun, this.sky);
+    this.vignette = document.createElement('div');
+    this.vignette.id = 'view3d-vignette';
+    container.appendChild(this.vignette);
 
     this._buildFloor();
     this._buildMaterials();
     this.beadCapacity = 0;
     this.bondCapacity = 0;
     this.heights = new Float32Array(0);
+    this.order = new Uint32Array(0);     // bead drawing order (see _drawOrder)
+    this.depths = new Float32Array(0);
+    this.effects = new Effects3D(this.scene, renderer, WORLD_W, WORLD_H);
+    this.quality = 'full';
     this.palette = new Float32Array(RAMP_STEPS * 3);   // linear color per ramp step
 
     this.width = 0;
@@ -82,15 +93,26 @@ export class View3D {
     this.controls.update();
   }
 
+  /** @param {string} name - a key of QUALITY (effects3d.js) */
+  setQuality(name) {
+    this.quality = name in QUALITY ? name : 'full';
+    this.effects.level = QUALITY[this.quality];
+  }
+
   // Same arguments as Renderer.render()
   render(entities, contextMap, config, weatherSystem) {
     this._resize();
     const frame = this.renderer2d.renderGround(this.floorCtx, 1, entities, contextMap, config, weatherSystem);
     this.floorTexture.needsUpdate = true;
     this._applyLook(frame, config);
+    this._applySeason(frame.showWeather ? seasonDeviation(weatherSystem, config) : 0);
+    this.controls.update();
     this._updateBeads(entities, frame.element, config);
     this._updateBonds(entities);
-    this.controls.update();
+    this.effects.update({
+      entities, heights: this.heights, colors: frame.atlas.colors, element: frame.element, showWeather: frame.showWeather,
+      tick: config.currentTick || 0, viewHeight: this.height * this.ratio, fov: this.camera.fov,
+    });
     this.gl.render(this.scene, this.camera);
   }
 
@@ -136,6 +158,7 @@ export class View3D {
       uCore: { value: 0 },
       uCoreWhite: { value: 0 },
       uCoreTint: { value: new THREE.Color() },
+      uCoreGain: { value: 1 },
       uAlpha: { value: 1 },
       uLit: { value: 1 },
     };
@@ -171,6 +194,7 @@ export class View3D {
     u.uCore.value = look.core;
     u.uCoreWhite.value = look.coreWhite;
     setSrgb(u.uCoreTint.value, look.coreTint || [255, 255, 255]);
+    u.uCoreGain.value = look.coreGain ?? 1.3;
     u.uAlpha.value = look.alpha;
     u.uLit.value = lit ? 1 : 0;
 
@@ -196,6 +220,16 @@ export class View3D {
     this.scene.environmentRotation.y = -a;
   }
 
+  // Warm summers and cool winters: the light's color, and a deeper vignette in the cold
+  _applySeason(deviation) {
+    const tint = deviation > 0 ? WARM : COOL;
+    const amount = Math.min(1, Math.abs(deviation) * 1.4);
+    this.sun.color.setRGB(1, 1, 1).lerp(tint, amount * 0.6);
+    this.sky.color.setRGB(0.75, 0.82, 1).lerp(tint, amount);
+    const alpha = vignetteAlpha(deviation).toFixed(2);
+    if (alpha !== this.vignetteShown) this.vignette.style.opacity = this.vignetteShown = alpha;
+  }
+
   // ── Beads ────────────────────────────────────────────────────────────
 
   _updateBeads(entities, element, config) {
@@ -213,30 +247,16 @@ export class View3D {
 
     for (let i = 0; i < n; i++) {
       const e = entities[i];
-      const r = r2.eR[i];
+      const r = r2.eR[i] * birthScale(e.age);
       const x = r2.eX[i] - WORLD_W / 2;
       const z = r2.eY[i] - WORLD_H / 2;
       const y = beadHeight(e, r, growthDuration);
       this.heights[i] = y;
 
-      const m = i * 16;
-      matrix[m] = matrix[m + 5] = matrix[m + 10] = r;
-      matrix[m + 12] = x;
-      matrix[m + 13] = y;
-      matrix[m + 14] = z;
-
-      const step = r2.eStep[i];
-      color[i * 3] = this.palette[step * 3];
-      color[i * 3 + 1] = this.palette[step * 3 + 1];
-      color[i * 3 + 2] = this.palette[step * 3 + 2];
-
-      const opacity = e.alive ? 1 : 1 - e.fadeProgress;
-      fx[i * 3] = opacity;
-      fx[i * 3 + 1] = opacity > 0 ? r2.eGrayA[i] / opacity : 0;
-      fx[i * 3 + 2] = opacity > 0 ? r2.eBodyA[i] / (opacity * element.bodyAlpha) : 0;
-
-      // Halo and floor pool share position and color; w is the glow radius
       const s = i * 4;
+      const step = r2.eStep[i];
+      const opacity = e.alive ? 1 : 1 - e.fadeProgress;
+      // Halo and floor pool share position and color; w is the glow radius
       const rgb = colors[step];
       spotPos[s] = x;
       spotPos[s + 1] = y;
@@ -247,6 +267,27 @@ export class View3D {
       spotColor[s + 2] = rgb[2] / 255;
       spotColor[s + 3] = opacity > 0 ? r2.eGlowA[i] * look.halo : 0;
     }
+
+    const order = this._drawOrder(n, look.alpha < 1);
+    for (let k = 0; k < n; k++) {
+      const i = order[k];
+      const e = entities[i];
+      const m = k * 16;
+      matrix[m] = matrix[m + 5] = matrix[m + 10] = r2.eR[i] * birthScale(e.age);
+      matrix[m + 12] = spotPos[i * 4];
+      matrix[m + 13] = spotPos[i * 4 + 1];
+      matrix[m + 14] = spotPos[i * 4 + 2];
+
+      const step = r2.eStep[i];
+      color[k * 3] = this.palette[step * 3];
+      color[k * 3 + 1] = this.palette[step * 3 + 1];
+      color[k * 3 + 2] = this.palette[step * 3 + 2];
+
+      const opacity = e.alive ? 1 : 1 - e.fadeProgress;
+      fx[k * 3] = opacity;
+      fx[k * 3 + 1] = opacity > 0 ? r2.eGrayA[i] / opacity : 0;
+      fx[k * 3 + 2] = opacity > 0 ? r2.eBodyA[i] / (opacity * element.bodyAlpha) : 0;
+    }
     this.beads.count = n;
     this.spotGeometry.instanceCount = n;
     this.beads.instanceMatrix.needsUpdate = true;
@@ -256,10 +297,25 @@ export class View3D {
     this.spotColor.needsUpdate = true;
   }
 
+  // Entity indices in drawing order. See-through beads go farthest first, so
+  // that each is drawn over the ones behind it; solid ones need no order.
+  _drawOrder(n, seeThrough) {
+    const order = this.order;
+    for (let i = 0; i < n; i++) order[i] = i;
+    if (!seeThrough) return order;
+    const v = this.camera.matrixWorldInverse.elements;   // third row: depth along the view
+    const depths = this.depths;
+    const p = this.spotPos.array;
+    for (let i = 0; i < n; i++) depths[i] = p[i * 4] * v[2] + p[i * 4 + 1] * v[6] + p[i * 4 + 2] * v[10];
+    return order.subarray(0, n).sort((a, b) => depths[a] - depths[b]);
+  }
+
   _growBeads(n) {
     const cap = Math.max(n, this.beadCapacity * 2, 512);
     this.beadCapacity = cap;
     this.heights = new Float32Array(cap);
+    this.depths = new Float32Array(cap);
+    this.order = new Uint32Array(cap);
     if (this.beads) {
       this.scene.remove(this.beads, this.halos, this.pools);
       this.beads.dispose();
@@ -370,7 +426,7 @@ export class View3D {
   _resize() {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
-    const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+    const ratio = Math.min(window.devicePixelRatio || 1, QUALITY[this.quality].pixelRatio);
     if ((w === this.width && h === this.height && ratio === this.ratio) || !w || !h) return;
     this.width = w;
     this.height = h;
@@ -448,7 +504,7 @@ varying vec3 vFx;   // opacity, storm gray, brightness
 uniform vec3 uGray;
 uniform vec3 uRimColor;
 uniform vec3 uCoreTint;
-uniform float uRim, uSelf, uCore, uCoreWhite, uAlpha, uLit;`)
+uniform float uCoreGain, uRim, uSelf, uCore, uCoreWhite, uAlpha, uLit;`)
     .replace('#include <color_fragment>', `#include <color_fragment>
 // Dying beads dissolve in a fixed screen pattern, so they need no sorting
 if (vFx.x < 1.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= vFx.x) discard;
@@ -459,8 +515,10 @@ float edge = pow(1.0 - facing, 2.5);
 vec3 own = diffuseColor.rgb;
 float glowing = 1.0 - vFx.y;
 outgoingLight += own * uSelf * glowing;
-vec3 hot = 1.3 * mix(own, uCoreTint, uCoreWhite * min(1.0, 0.35 + own.r * 0.4 + own.g * 0.8));   // brighter beads run hotter
-outgoingLight = mix(outgoingLight, hot, uCore * pow(facing, 3.0) * glowing);
+// The core: own color, then coreTint, then white with rising heat. Brighter beads run hotter
+float heat = pow(facing, 3.0) * uCoreWhite * min(1.0, 0.35 + own.r * 0.4 + own.g * 0.8);
+vec3 hot = mix(mix(own, uCoreTint, smoothstep(0.0, 0.6, heat)), vec3(1.0), smoothstep(0.45, 0.85, heat));
+outgoingLight = mix(outgoingLight, uCoreGain * hot, uCore * smoothstep(0.0, 0.3, heat) * glowing);
 outgoingLight += uRimColor * uRim * edge;
 outgoingLight = mix(own, outgoingLight, uLit);
 diffuseColor.a = mix(uAlpha, 1.0, edge);

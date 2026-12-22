@@ -391,6 +391,8 @@ export class UI {
       container.appendChild(this._toggleRow('The Smoother', 'smoother', this.config.smoother, () => this.callbacks.onToggleSmoother()));
       container.appendChild(this._toggleRow('Context Map (M)', 'showContextMap', this.config.showContextMap, () => this.callbacks.onToggleContextMap()));
       container.appendChild(this._toggleRow('Trails (T)', 'showTrails', this.config.showTrails, () => this.callbacks.onToggleTrails()));
+      container.appendChild(this._choiceRow('3D Effects', [['full', 'Full'], ['light', 'Light'], ['minimal', 'Minimal']],
+        this.callbacks.effectsQuality, (value) => this.callbacks.onEffectsQuality(value)));
       container.appendChild(this._toggleRow('Pause (Space)', 'paused', this.config.paused, () => this.callbacks.onTogglePause()));
     });
   }
@@ -489,6 +491,29 @@ export class UI {
     }
     row.appendChild(group);
 
+    return row;
+  }
+
+  // Like _segmentedRow, for choices that aren't part of the world's config
+  _choiceRow(label, options, current, onPick) {
+    const row = document.createElement('div');
+    row.className = 'segmented-row';
+    const lbl = document.createElement('label');
+    lbl.textContent = label;
+    const group = document.createElement('div');
+    group.className = 'segmented';
+    for (const [value, text] of options) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = text;
+      btn.classList.toggle('active', value === current);
+      btn.addEventListener('click', () => {
+        for (const other of group.children) other.classList.toggle('active', other === btn);
+        onPick(value);
+      });
+      group.appendChild(btn);
+    }
+    row.append(lbl, group);
     return row;
   }
 

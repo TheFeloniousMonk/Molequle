@@ -244,6 +244,19 @@ body {
   visibility: hidden;
 }
 
+/* Darkened edges over the 3D view, as in 2D */
+#view3d-vignette {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 25%, rgba(0, 0, 0, 0.12) 60%, rgba(0, 0, 0, 0.6) 100%);
+  pointer-events: none;
+}
+
+.view-3d #view3d-vignette {
+  display: block;
+}
+
 #fps-meter {
   position: absolute;
   left: 12px;
