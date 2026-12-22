@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **3D view (prototype).** A 2D/3D switch (header button, `3` key or
+  `?view=3d`) draws the live world with Three.js: lit beads and bonds over the
+  trail layer, an orbit camera, and a frame-rate readout. Every element has a
+  3D material. 2D stays the default and draws exactly as before; Three.js r188
+  is included in the repo and loads only when 3D is opened. The view only reads
+  the world, so seeds and saves are unaffected.
+- `?dev` also shows the frame rate in 2D and exposes the running simulation on
+  `window.__molequleDev`.
+
 ## 2.1.1 — 2026-12-20
 
 **Simulation byte-identical to 2.1.0.** This release is docs, packaging and a

@@ -8,6 +8,7 @@ import { EventSystem } from './events.js';
 import { UI } from './ui.js';
 import { DEFAULT_CONFIG } from './params.js';
 import { ELEMENT_NAMES } from './elements.js';
+import { FpsMeter } from './fps.js';
 
 // Earlier defaults of trailDecayRate (1.x, 2.0.0–2.0.2), migrated on load
 const PREVIOUS_TRAIL_DECAY_DEFAULTS = [0.003, 0.0015];
@@ -18,6 +19,9 @@ let sim = null;
 let renderer = null;
 let eventSystem = null;
 let ui = null;
+let view3d = null;     // created the first time the 3D view is opened
+let show3d = false;
+let fpsMeter = null;
 let startTime = Date.now();
 let running = false;
 let lastFrameTime = 0;
@@ -26,9 +30,12 @@ let lastFrameTime = 0;
 
 async function init() {
   const mainCanvas = document.getElementById('main-canvas');
+  const query = new URLSearchParams(location.search);
+  const dev = query.has('dev');
 
-  // ?dev in the URL samples trail-layer luminance into window.__molequleDev
-  renderer = new Renderer(mainCanvas, { dev: new URLSearchParams(location.search).has('dev') });
+  // ?dev in the URL samples trail-layer luminance into window.__molequleDev,
+  // exposes the running simulation there, and shows the frame rate in 2D too
+  renderer = new Renderer(mainCanvas, { dev });
   eventSystem = new EventSystem();
   sim = new Simulation({
     onEvent: (type, tick, data) => eventSystem.logEvent(type, tick, data),
@@ -83,6 +90,13 @@ async function init() {
     }
   });
 
+  // 2D/3D switch (?view=3d opens in 3D)
+  fpsMeter = new FpsMeter(document.getElementById('canvas-container'));
+  fpsMeter.visible = dev;
+  if (dev) Object.assign(window.__molequleDev, { sim, renderer, setView3D });
+  document.getElementById('view-btn').addEventListener('click', () => setView3D(!show3d));
+  if (query.get('view') === '3d') setView3D(true);
+
   // Keyboard controls
   document.addEventListener('keydown', handleKeyboard);
 
@@ -110,6 +124,33 @@ function resetSimulation() {
   renderer.clearTrails();
   sim.reset();
   console.log(`Reset: seed ${sim.seed}, ${sim.entities.length} entities`);
+}
+
+// ── 2D/3D switch ───────────────────────────────────────────────────────
+
+// The view only changes how the world is drawn. It isn't part of the config,
+// so it is never saved with a world or recorded in its run header.
+async function setView3D(on) {
+  const button = document.getElementById('view-btn');
+  if (button.disabled) return;   // still loading
+  if (on && !view3d) {
+    button.disabled = true;
+    try {
+      const { View3D } = await import('./view3d.js');
+      view3d = new View3D(document.getElementById('canvas-container'), renderer);
+      if (renderer.dev) window.__molequleDev.view3d = view3d;
+    } catch (err) {
+      console.error('3D view unavailable:', err);
+      button.title = '3D view unavailable (it needs WebGL 2); see the browser console';
+      button.textContent = 'No 3D';
+      return;   // stays disabled, 2D carries on
+    }
+    button.disabled = false;
+  }
+  show3d = on;
+  document.getElementById('canvas-container').classList.toggle('view-3d', on);
+  button.textContent = on ? '2D' : '3D';   // the view a click switches to
+  fpsMeter.visible = on || renderer.dev;
 }
 
 // ── Keyboard handler ───────────────────────────────────────────────────
@@ -144,6 +185,9 @@ function handleKeyboard(e) {
       if (ui) ui.syncFromConfig(config);
       break;
     }
+    case '3':
+      setView3D(!show3d);
+      break;
     case 'r':
       resetSimulation();
       break;
@@ -230,6 +274,7 @@ async function pollServer() {
 
 function loop(timestamp) {
   if (!running) return;
+  const frameStart = performance.now();
 
   if (!sim.config.paused) {
     for (let i = 0; i < (sim.config.ticksPerFrame || 1); i++) {
@@ -238,7 +283,10 @@ function loop(timestamp) {
   }
 
   // Render every frame regardless of pause
-  renderer.render(sim.entities, sim.contextMap, sim.config, sim.weatherSystem);
+  const simulated = performance.now();
+  (show3d ? view3d : renderer).render(sim.entities, sim.contextMap, sim.config, sim.weatherSystem);
+
+  fpsMeter.frame(frameStart, simulated, performance.now());
 
   // Update UI
   if (ui) {

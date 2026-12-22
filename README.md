@@ -45,6 +45,12 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed.
 | R | Reset (same seed) |
 | N | New run (random seed) |
 | E | Cycle element (bioluminescent → ice → fire → metallic) |
+| 3 | Switch between 2D and 3D view |
+
+### 3D view (prototype)
+The **3D** button in the header (or the `3` key, or opening `http://localhost:3333/?view=3d`) draws the same live world in space. Drag to orbit, scroll to zoom, right-drag to pan. All four elements work in it, and the floor is the 2D view's trail layer. It needs a browser with WebGL 2; Three.js is included in `client/lib/three` and loads only when the view is opened.
+
+The view only reads the world, so a seed grows the same history whether 3D is on or off. Bead height isn't part of the simulation: newborns rise as they grow, volatile beads float higher, and dying ones sink. Storm rims, lightning and particles are drawn only in 2D for now.
 
 ### UI Panel
 A mini-status bar in the header shows population, bonds, and current season at a glance. Click the gear icon to open the slide-out control panel, which contains collapsible accordion sections:
