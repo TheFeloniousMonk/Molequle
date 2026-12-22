@@ -365,6 +365,6 @@ export class Follow3D {
       if (dx * dx + dy * dy <= CROWD_RADIUS * CROWD_RADIUS) crowd++;
     }
     const limit = config.crushThreshold || 12;
-    return crowd > limit * 0.7 ? `Crowded: ${crowd} close neighbors, more than ${limit} is fatal` : '';
+    return crowd > limit * 0.7 ? `Crowded: ${crowd} close neighbors (${limit + 1} is fatal)` : '';
   }
 }

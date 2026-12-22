@@ -136,16 +136,22 @@ export class Effects3D {
       const width = r2.eR[i] * 0.55;
       const rgb = colors[r2.eStep[i]];
       let px = e.x, py = y, pz = e.y;
+      // Direction of the tail at p, shared by the two pieces that meet there
+      let tx = 0, ty = 0, tz = 0;
       for (let k = 0; k < n; k++) {
         const o = ((t.head - k + TAIL_POINTS) % TAIL_POINTS) * 3;
         const qx = t.points[o], qy = t.points[o + 1], qz = t.points[o + 2];
         const f0 = 1 - k / n;
         const f1 = 1 - (k + 1) / n;
+        const next = ((t.head - Math.min(k + 1, n - 1) + TAIL_POINTS) % TAIL_POINTS) * 3;
+        const ux = t.points[next] - px, uy = t.points[next + 1] - py, uz = t.points[next + 2] - pz;
         if (Math.abs(px - qx) + Math.abs(pz - qz) + Math.abs(py - qy) > 0.2) {
           this.streaks.add(this._x(px), py, this._z(pz), width * f0, this._x(qx), qy, this._z(qz), width * f1,
             rgb, alpha * f0 * f0, alpha * f1 * f1);
+          this.streaks.bend(tx, ty, tz, ux, uy, uz);
         }
         px = qx; py = qy; pz = qz;
+        tx = ux; ty = uy; tz = uz;
       }
     }
   }
@@ -419,7 +425,7 @@ class DotLayer extends Layer {
 
 class StreakLayer extends Layer {
   constructor(scene, order) {
-    super(scene, order, { aFrom: 4, aTo: 4, aColor: 4, aEnd: 1 },
+    super(scene, order, { aFrom: 4, aTo: 4, aColor: 4, aEnd: 1, aFromDir: 3, aToDir: 3 },
       new THREE.ShaderMaterial({ ...glowing, uniforms: { uPixel: { value: 0 } }, vertexShader: STREAK_VERTEX, fragmentShader: STREAK_FRAGMENT }));
   }
 
@@ -440,6 +446,18 @@ class StreakLayer extends Layer {
     to[o] = x1; to[o + 1] = y1; to[o + 2] = z1; to[o + 3] = w1;
     c[o] = rgb[0] / 255; c[o + 1] = rgb[1] / 255; c[o + 2] = rgb[2] / 255; c[o + 3] = a;
     this.aEnd.array[i] = a1;
+    this.aFromDir.array.fill(0, i * 3, i * 3 + 3);   // straight: ends square to the streak
+    this.aToDir.array.fill(0, i * 3, i * 3 + 3);
+  }
+
+  // Directions at the two ends of the streak just added, so that pieces of a
+  // curve meet without a gap. A zero direction leaves that end square.
+  bend(tx, ty, tz, ux, uy, uz) {
+    const o = (this.count - 1) * 3;
+    const from = this.aFromDir.array;
+    const to = this.aToDir.array;
+    from[o] = tx; from[o + 1] = ty; from[o + 2] = tz;
+    to[o] = ux; to[o + 1] = uy; to[o + 2] = uz;
   }
 }
 
@@ -528,6 +546,8 @@ attribute vec4 aFrom;
 attribute vec4 aTo;
 attribute vec4 aColor;
 attribute float aEnd;
+attribute vec3 aFromDir;
+attribute vec3 aToDir;
 uniform float uPixel;
 varying float vAcross;
 varying vec4 vColor;
@@ -537,7 +557,9 @@ void main() {
   vec3 b = (viewMatrix * vec4(aTo.xyz, 1.0)).xyz;
   vec3 p = mix(a, b, along);
   // Turn the ribbon toward the camera
-  vec3 side = cross(b - a, p);
+  vec3 bend = position.x < 0.0 ? aFromDir : aToDir;
+  vec3 dir = dot(bend, bend) > 1e-4 ? (viewMatrix * vec4(bend, 0.0)).xyz : b - a;
+  vec3 side = cross(dir, p);
   side /= max(length(side), 1e-4);
   float width = mix(aFrom.w, aTo.w, along);
   float shown = max(width, uPixel * max(-p.z, 0.0));
