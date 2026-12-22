@@ -25,6 +25,8 @@ npm start
 
 Open **http://localhost:3333** in your browser. The simulation starts automatically.
 
+> **The server has no login.** Other devices on your local network can reach it, and so can web pages open on the same computer. Anyone who can reach it can watch and control your world, so run it on a network you trust.
+
 ## Updating
 
 1. Pull the latest code and restart the server (`Ctrl+C`, then `npm install` and `npm start` in `server/`). If the server isn't running in a terminal you can `Ctrl+C`, call `POST /api/flush` first so no trend history is lost.

@@ -636,7 +636,10 @@ def molequle_name_dot(dot: str, name: str = "") -> str:
     if not result.get("name"):
         return f"Cleared the name {quoted(previous)} from dot {dot_id}."
     was = f" (was {quoted(previous)})" if previous else ""
-    return f"Dot {dot_id} is now named {quoted(result['name'])}{was}. It shows on the page within ~2 seconds."
+    return (
+        f"Dot {dot_id} is now named {quoted(result['name'])}{was}. The name is saved with the world "
+        "and listed by molequle_list_names. In the 3D view it shows above the bead; 2D has no labels."
+    )
 
 
 @mcp.tool()

@@ -14,6 +14,10 @@ the detail for weaker GPUs. 3D has been measured on one desktop PC so far
 (NVIDIA RTX 3080, roughly 50 fps with 1,500 beads); other hardware hasn't been
 measured.
 
+**Good to know: the server has no login.** This isn't new, but it wasn't written
+down. Other devices on your local network can reach the server, and so can web
+pages open on the same computer, so run it on a network you trust.
+
 **Updating:** run `npm install` in `server/`, restart the server, hard-refresh the page, and reinstall the
 `.mcpb` extension to get the two new tools.
 
