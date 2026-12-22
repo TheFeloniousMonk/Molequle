@@ -125,13 +125,8 @@ export class Renderer {
     this._renderBondBreakFlashes(ctx);
 
     // 10. Vignette, slightly deeper in winter
-    let vignetteAlpha = 0.4;
-    if (showWeather) {
-      const deviation = (weatherSystem.getWarmth() - 0.5) * (config.seasonAmplitude ?? 0.5);
-      vignetteAlpha += Math.max(0, -deviation) * 0.6;
-    }
     ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = Math.min(1, vignetteAlpha);
+    ctx.globalAlpha = vignetteAlpha(showWeather ? seasonDeviation(weatherSystem, config) : 0);
     ctx.drawImage(this.vignette, 0, 0, W, H);
     ctx.globalAlpha = 1;
 
@@ -140,7 +135,7 @@ export class Renderer {
 
   /**
    * Frame for the 3D view (view3d.js), instead of render(): draws the world
-   * without its beads and bonds (trails, weather underlay, context map,
+   * without its beads and bonds (trails, weather on the ground, context map,
    * bond-break flashes) to `ctx`, and leaves this frame's per-entity values
    * (eX, eR, eStep, ...) and bond list on the renderer for the view to read.
    * Trails keep accumulating exactly as in 2D, so switching back is seamless.
@@ -149,6 +144,7 @@ export class Renderer {
   renderGround(ctx, scale, entities, contextMap, config, weatherSystem) {
     const frame = this._beginFrame(entities, config, weatherSystem);
     this._drawGround(ctx, scale, frame.element, frame.atlas, frame.showWeather, contextMap, config, weatherSystem);
+    if (frame.showWeather) this.weatherFx.drawStormGround(ctx, frame.atlas, frame.element);
     this._renderBondBreakFlashes(ctx);
     this._collectBonds(entities);
     return frame;
@@ -749,6 +745,15 @@ function hasBondTo(entity, targetId) {
     if (bonds[k].targetId === targetId) return true;
   }
   return false;
+}
+
+/** How far the season is from neutral: above 0 warm, below 0 cool (at most +-0.5). */
+export function seasonDeviation(weatherSystem, config) {
+  return (weatherSystem.getWarmth() - 0.5) * (config.seasonAmplitude ?? 0.5);
+}
+
+export function vignetteAlpha(deviation) {
+  return Math.min(1, 0.4 + Math.max(0, -deviation) * 0.6);
 }
 
 // Darkened edges; drawn scaled to the canvas each frame

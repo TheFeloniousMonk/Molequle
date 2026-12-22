@@ -17,13 +17,14 @@ const MAX_BLOOMS = 8;
 const MAX_PARTICLES = 480;
 const MOTES_PER_CURRENT = 48;
 const MAX_FLASHES = 4;
-const BOLT_POINTS = 11;
+export const FLASH_FRAMES = 7;
+export const BOLT_POINTS = 11;
 const ALPHA_BUCKETS = 4;
 
 // Particle kinds
-const FROST = 1;
-const EMBER = 2;
-const SPARK = 3;
+export const FROST = 1;
+export const EMBER = 2;
+export const SPARK = 3;
 const SPAWN_RATE = { frost: 1.4, embers: 0.9, sparks: 0.7 };   // per storm per frame at full intensity
 const KIND_OF = { frost: FROST, embers: EMBER, sparks: SPARK };
 
@@ -68,6 +69,10 @@ export class WeatherFx {
     this.fY = new Float32Array(MAX_FLASHES);
     this.fR = new Float32Array(MAX_FLASHES);
     this.fBolt = new Float32Array(MAX_FLASHES * BOLT_POINTS * 2);
+
+    // Current streaks drawn this frame: [x, y, dx, dy, alpha, ...] (tail = head - d)
+    this.streakCount = 0;
+    this.streaks = new Float32Array(MOTES_PER_CURRENT * 5 * 2);
   }
 
   /** Cache this frame's storms and blooms (intensity normalized to 0..1). */
@@ -152,10 +157,67 @@ export class WeatherFx {
 
   /** Drawn after entities: storm rims, lightning, element particles. */
   drawOverlay(ctx, atlas, element) {
-    const rand = this.rand;
+    this._advance(element);
     ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < this.stormCount; i++) {
+      const o = i * 4;
+      this._drawRim(ctx, atlas, this.storms[o], this.storms[o + 1], this.storms[o + 2], this.storms[o + 3]);
+    }
+    this._drawFlashes(ctx, atlas, element);
+    this._drawParticles(ctx);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
 
-    // Storm rims, and new lightning / particles
+  /**
+   * The 3D view's version of drawOverlay: advances lightning and particles,
+   * but draws only what lies on the ground (storm shade and rim, the light of
+   * a strike). The view draws the rest in space. Storms that reach across the
+   * world's edge show on both sides here, as they do for the entities.
+   */
+  drawStormGround(ctx, atlas, element) {
+    this._advance(element);
+    for (let i = 0; i < this.stormCount; i++) {
+      const o = i * 4;
+      const r = this.storms[o + 2];
+      const k = this.storms[o + 3];
+      this.eachCopy(this.storms[o], this.storms[o + 1], r * 1.1, (x, y, original) => {
+        // drawUnderlay has already shaded the original for 'cloud' elements
+        if (!original || element.stormFx !== 'cloud') {
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 0.5 * k;
+          ctx.drawImage(atlas.shade, x - r * 1.1, y - r * 1.1, r * 2.2, r * 2.2);
+        }
+        ctx.globalCompositeOperation = 'lighter';
+        this._drawRim(ctx, atlas, x, y, r, k);
+      });
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < MAX_FLASHES; i++) {
+      if (this.fLife[i] <= 0) continue;
+      const r = this.fR[i] * 1.5;
+      ctx.globalAlpha = 0.5 * this.fLife[i] / FLASH_FRAMES;
+      this.eachCopy(this.fX[i], this.fY[i], r, (x, y) => ctx.drawImage(atlas.soft, x - r, y - r, r * 2, r * 2));
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /** Call fn(x, y, isOriginal) for a disc and each of its wrapped copies that touches the world. */
+  eachCopy(x, y, r, fn) {
+    for (let ix = -1; ix <= 1; ix++) {
+      for (let iy = -1; iy <= 1; iy++) {
+        const cx = x + ix * this.W;
+        const cy = y + iy * this.H;
+        if (cx + r > 0 && cx - r < this.W && cy + r > 0 && cy - r < this.H) fn(cx, cy, ix === 0 && iy === 0);
+      }
+    }
+  }
+
+  // One frame of lightning and particles: age what's there, add what's new
+  _advance(element) {
+    const rand = this.rand;
+    for (let i = 0; i < MAX_FLASHES; i++) if (this.fLife[i] > 0) this.fLife[i]--;
     const kind = KIND_OF[element.stormFx] || 0;
     for (let i = 0; i < this.stormCount; i++) {
       const o = i * 4;
@@ -163,16 +225,6 @@ export class WeatherFx {
       const y = this.storms[o + 1];
       const r = this.storms[o + 2];
       const k = this.storms[o + 3];
-      ctx.globalAlpha = k;
-      ctx.lineWidth = 7;
-      ctx.strokeStyle = atlas.rimStyleFaint;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, TAU);
-      ctx.stroke();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = atlas.rimStyle;
-      ctx.stroke();
-
       if (rand() < 0.006 * k) this._strike(x, y, r);
       if (kind) {
         let n = SPAWN_RATE[element.stormFx] * k;
@@ -182,11 +234,41 @@ export class WeatherFx {
         }
       }
     }
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      if (this.pLife[i] <= 0) continue;
+      if (this.pKind[i] === EMBER) {
+        this.pX[i] += this.pA[i] + Math.sin((this.frame + i) * 0.07) * 0.15;
+        this.pY[i] += this.pB[i];
+      }
+      this.pLife[i] -= 1;
+    }
+  }
 
-    this._drawFlashes(ctx, atlas, element);
-    this._updateAndDrawParticles(ctx);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
+  _drawRim(ctx, atlas, x, y, r, k) {
+    ctx.globalAlpha = k;
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = atlas.rimStyleFaint;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = atlas.rimStyle;
+    ctx.stroke();
+  }
+
+  _recordStreak(x, y, dx, dy, alpha) {
+    const o = this.streakCount * 5;
+    if (o === this.streaks.length) {
+      const grown = new Float32Array(o * 2);
+      grown.set(this.streaks);
+      this.streaks = grown;
+    }
+    this.streaks[o] = x;
+    this.streaks[o + 1] = y;
+    this.streaks[o + 2] = dx;
+    this.streaks[o + 3] = dy;
+    this.streaks[o + 4] = alpha;
+    this.streakCount++;
   }
 
   _drawCurrents(ctx, weatherSystem) {
@@ -197,6 +279,7 @@ export class WeatherFx {
     ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle = MOTE_STYLE;
     ctx.lineWidth = 1;
+    this.streakCount = 0;
     for (const c of weatherSystem.currents) {
       let motes = this.motes.get(c.id);
       if (!motes) {
@@ -230,6 +313,7 @@ export class WeatherFx {
         y = ((y % H) + H) % H;
         ctx.moveTo(x, y);
         ctx.lineTo(x - dx * len, y - dy * len);
+        this._recordStreak(x, y, dx * len, dy * len, ctx.globalAlpha);
       }
       ctx.stroke();
     }
@@ -272,14 +356,14 @@ export class WeatherFx {
     this.fX[slot] = ex;
     this.fY[slot] = ey;
     this.fR[slot] = r;
-    this.fLife[slot] = 7;
+    this.fLife[slot] = FLASH_FRAMES;
   }
 
   _drawFlashes(ctx, atlas, element) {
     for (let i = 0; i < MAX_FLASHES; i++) {
       const life = this.fLife[i];
       if (life <= 0) continue;
-      const a = life / 7;
+      const a = life / FLASH_FRAMES;
       // Brief brightening of the storm interior
       const fr = this.fR[i] * 0.9;
       ctx.globalAlpha = 0.22 * a;
@@ -297,7 +381,6 @@ export class WeatherFx {
       ctx.lineWidth = 1.2;
       ctx.strokeStyle = BOLT_STYLE;
       ctx.stroke();
-      this.fLife[i] = life - 1;
     }
   }
 
@@ -332,17 +415,8 @@ export class WeatherFx {
     this.pMax[i] = life;
   }
 
-  _updateAndDrawParticles(ctx) {
-    // Advance
-    for (let i = 0; i < MAX_PARTICLES; i++) {
-      if (this.pLife[i] <= 0) continue;
-      if (this.pKind[i] === EMBER) {
-        this.pX[i] += this.pA[i] + Math.sin((this.frame + i) * 0.07) * 0.15;
-        this.pY[i] += this.pB[i];
-      }
-      this.pLife[i] -= 1;
-    }
-    // Draw, batched by kind and quantized alpha
+  _drawParticles(ctx) {
+    // Batched by kind and quantized alpha
     for (let kind = FROST; kind <= SPARK; kind++) {
       for (let b = 0; b < ALPHA_BUCKETS; b++) {
         let any = false;
