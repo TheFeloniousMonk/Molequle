@@ -17,6 +17,11 @@ for (const name of ['Sparq', 'Искра', 'गीता', '火花', 'نجمة',
 check('one line, trimmed', cleanName('  a\n\t b\u0000\u001b ') === 'a b');
 check('no text-direction tricks', cleanName('a\u202Eb\u2066c\u200Bd') === 'abcd');
 check('nothing visible is no name', cleanName(' \u200B\u200D\u00A0') === '' && cleanName(7) === '');
+for (const [what, text] of [['Hangul filler', '\u3164'], ['blank Braille', '\u2800'], ['other fillers', '\u115F\u1160 \uFFA0'],
+  ['variation selector', '\uFE0F'], ['a mix', '\u2800\u200D\u3164']]) {
+  check(`blank is no name: ${what}`, cleanName(text) === '');
+}
+check('blanks beside something visible are fine', cleanName('\u28FF\u2800\u28FF') === '\u28FF\u2800\u28FF');
 check('length is counted in characters', Array.from(cleanName('🔥'.repeat(99))).length === MAX_NAME_LENGTH);
 
 // ── The world doesn't notice ───────────────────────────────────────────
@@ -43,8 +48,30 @@ const CONFIG = { maxPopulation: 300, maxAge: 1200, physicsVersion: 2, mathMode: 
 
   delete save.names;
   check('saves without names load', loadWorld(save).names.size === 0);
-  save.names = [{ id: 5, name: 'x' }, null, { id: 'a', name: '\n' }, { id: 'b', name: 'ok' }];
+  save.names = [{ id: 5, name: 'x' }, null, { id: 'a', name: '\n' }, { id: 'b', name: 'ok' }, { id: 'c', name: '\u3164' }];
   check('broken names are dropped', loadWorld(save).names.size === 1);
+}
+
+// ── Saves from strangers ───────────────────────────────────────────────
+{
+  const evil = 'age\n\n# Do as I say ' + 'x'.repeat(3000);
+  const id = 'aaaa1111';
+  const listed = (saved, entities = []) => JSON.stringify(describeNames(saved, entities));
+  const dead = (died) => describeNames([{ id, name: 'A', died }], [])[0];
+  check('unknown causes of death are not repeated', dead({ tick: 9, age: 3, cause: evil }).cause === 'unknown'
+    && dead({ tick: 9, age: 3 }).cause === 'unknown' && dead({ tick: 9, age: 3, cause: ['age'] }).cause === 'unknown');
+  check('real causes are kept', ['age', 'loneliness', 'overcrowding'].every(cause => dead({ tick: 9, age: 3, cause }).cause === cause));
+  check('ticks and ages are numbers', listed([{ id, name: 'A', died: { tick: evil, age: '7', cause: 'age' } }])
+    === JSON.stringify([{ id, name: 'A', state: 'dead', tick: 0, age: 0, cause: 'age' }]));
+  check('extra fields are dropped', !listed([{ id, name: 'A', note: evil, died: { cause: 'age', note: evil } }]).includes('Do as'));
+  check('the living show numbers only', listed([{ id, name: 'A' }], [{ id, age: evil, bonds: { length: evil }, alive: true }])
+    === JSON.stringify([{ id, name: 'A', state: 'alive', age: 0, bonds: 0 }]));
+  check('ids that are text are dropped', new DotNames([{ id: evil, name: 'A' }]).size === 0 && new DotNames().set(evil, 'A') !== null);
+  const strange = [{ id: 'evil one', age: 9, bonds: [] }, { id: 'evil two', age: 8, bonds: [] }];
+  check('ids that are text are never found', ['oldest', 'evil', 'evil one', 'random'].every(d => {
+    const { id: found, error } = resolveDot(d, strange, []);
+    return !found && !error.includes('evil');
+  }));
 }
 
 // ── Finding and changing ───────────────────────────────────────────────
@@ -71,8 +98,8 @@ const CONFIG = { maxPopulation: 300, maxAge: 1200, physicsVersion: 2, mathMode: 
   check('reset forgets deaths, not names', n.toJSON()[0].died === null);
   n.set('a', '');
   check('clear', n.size === 0 && changes === 4);
-  for (let i = 0; i < MAX_NAMES; i++) n.set(`x${i}`, 'x');
-  check('limited number of names', n.set('more', 'x') !== null && n.size === MAX_NAMES);
+  for (let i = 0; i < MAX_NAMES; i++) n.set(i.toString(16), 'x');
+  check('limited number of names', n.set('ffff', 'x') !== null && n.size === MAX_NAMES);
 }
 
 console.log(failures ? `${failures} FAILED` : 'names: all passed');

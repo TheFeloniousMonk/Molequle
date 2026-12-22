@@ -12,10 +12,22 @@ export const DOT_SELECTORS = ['oldest', 'newest', 'bonded', 'random'];
 
 const MIN_ID_PREFIX = 4;
 
+// Worlds are traded, so nothing in a save is taken on trust: what is listed for
+// a dot ends up in front of people and AIs. Only these get through.
+const DEATH_CAUSES = ['age', 'loneliness', 'overcrowding'];   // as in Entity.checkDeath()
+const isDotId = (id) => typeof id === 'string' && /^[0-9a-f-]{1,36}$/.test(id);
+const count = (value) => Number.isSafeInteger(value) && value > 0 ? value : 0;
+const deathRecord = (d) => d && typeof d === 'object'
+  ? { tick: count(d.tick), age: count(d.age), cause: DEATH_CAUSES.includes(d.cause) ? d.cause : 'unknown' } : null;
+
+// Characters that take up room, or none, without showing anything. Some have a
+// use inside a name (joiners, Hangul fillers), but they aren't one by themselves.
+const VISIBLE = /[^\s\p{Default_Ignorable_Code_Point}\u2800\u{1D159}\u{13441}\u{13442}]/u;
+
 /**
  * Plain one-line text: no control, invisible formatting or text-direction
  * characters (joiners stay: some scripts and emoji need them), at most
- * MAX_NAME_LENGTH characters. Returns '' if nothing is left.
+ * MAX_NAME_LENGTH characters. Returns '' if nothing visible is left.
  */
 export function cleanName(value) {
   if (typeof value !== 'string') return '';
@@ -24,7 +36,7 @@ export function cleanName(value) {
     .replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}]/gu, '')
     .trim();
   const name = Array.from(text).slice(0, MAX_NAME_LENGTH).join('').trim();
-  return /[^\s\u200c\u200d]/u.test(name) ? name : '';
+  return VISIBLE.test(name) ? name : '';
 }
 
 /** The names of one world. */
@@ -40,12 +52,8 @@ export class DotNames {
     this.byId = new Map();   // entity id -> { name, died: null | { tick, age, cause } }
     for (const entry of Array.isArray(saved) ? saved : []) {
       const name = cleanName(entry?.name);
-      if (!name || typeof entry.id !== 'string' || this.byId.size >= MAX_NAMES) continue;
-      const d = entry.died;
-      this.byId.set(entry.id, {
-        name,
-        died: d ? { tick: Number(d.tick) || 0, age: Number(d.age) || 0, cause: String(d.cause ?? 'unknown') } : null,
-      });
+      if (!name || !isDotId(entry.id) || this.byId.size >= MAX_NAMES) continue;
+      this.byId.set(entry.id, { name, died: deathRecord(entry.died) });
     }
   }
 
@@ -59,6 +67,7 @@ export class DotNames {
    * @returns {string|null} what went wrong, or null
    */
   set(id, value, died = null) {
+    if (!isDotId(id)) return 'that is not the id of a dot';
     const name = cleanName(value);
     const known = this.byId.get(id);
     if (!name) {
@@ -69,7 +78,7 @@ export class DotNames {
       known.name = name;
     } else {
       if (this.byId.size >= MAX_NAMES) return `a world can have at most ${MAX_NAMES} names; clear one first`;
-      this.byId.set(id, { name, died });
+      this.byId.set(id, { name, died: deathRecord(died) });
     }
     this.onChange();
     return null;
@@ -79,7 +88,7 @@ export class DotNames {
   record(type, tick, data) {
     if (type !== 'entity_died') return;
     const known = this.byId.get(data.entityId);
-    if (known) known.died = { tick, age: data.age, cause: data.cause };
+    if (known) known.died = deathRecord({ tick, age: data.age, cause: data.cause });
   }
 
   /** The same world starts over from its seed: the same dots will live again. */
@@ -95,9 +104,9 @@ export class DotNames {
 /** Saved names with what is known of each dot now: 'alive', 'dead', or 'absent' (not born yet). */
 export function describeNames(names, entities) {
   const alive = new Map(entities.filter(e => e.alive !== false).map(e => [e.id, e]));
-  return (names || []).map(({ id, name, died }) => {
+  return new DotNames(names).toJSON().map(({ id, name, died }) => {
     const e = alive.get(id);
-    if (e) return { id, name, state: 'alive', age: e.age, bonds: e.bonds.length };
+    if (e) return { id, name, state: 'alive', age: count(e.age), bonds: count(e.bonds?.length) };
     return died ? { id, name, state: 'dead', ...died } : { id, name, state: 'absent' };
   });
 }
@@ -111,6 +120,7 @@ export function describeNames(names, entities) {
 export function resolveDot(dot, entities, names = []) {
   const text = typeof dot === 'string' ? dot.trim() : '';
   if (!text) return { error: 'say which dot: an id, a name, or one of ' + DOT_SELECTORS.join(', ') };
+  entities = entities.filter(e => isDotId(e.id));
   const alive = entities.filter(e => e.alive !== false);
   if (DOT_SELECTORS.includes(text.toLowerCase())) {
     if (!alive.length) return { error: 'no dot is alive' };

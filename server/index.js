@@ -218,7 +218,7 @@ let nameQueue = [];   // { id, name, delivered }
 
 // Names as they will be once the page has taken what is queued
 function currentNames() {
-  const names = new Map((currentState?.names || []).map(n => [n.id, n]));
+  const names = new Map(new naming.DotNames(currentState?.names).toJSON().map(n => [n.id, n]));
   for (const { id, name } of nameQueue) {
     if (name) names.set(id, { ...names.get(id), id, name });
     else names.delete(id);
@@ -228,7 +228,7 @@ function currentNames() {
 
 app.get('/api/names', (req, res) => {
   if (!currentState) return res.json({ status: 'no data yet' });
-  res.json({ tick: currentState.tick, names: naming.describeNames(currentNames(), currentState.entities) });
+  res.json({ tick: Number(currentState.tick) || 0, names: naming.describeNames(currentNames(), currentState.entities) });
 });
 
 // { dot: id | start of an id | name | oldest | newest | bonded | random, name: text, or '' to clear }

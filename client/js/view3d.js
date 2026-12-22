@@ -50,6 +50,7 @@ export class View3D {
     this.gl.toneMapping = THREE.NeutralToneMapping;
     this.canvas = this.gl.domElement;
     this.canvas.id = 'view3d-canvas';
+    this.canvas.style.display = '';   // Three.js sets it to block, which would keep 3D showing behind 2D
     container.appendChild(this.canvas);
 
     this.scene = new THREE.Scene();
