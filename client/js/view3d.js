@@ -70,9 +70,9 @@ export class View3D {
     this._buildMaterials();
     this.beadCapacity = 0;
     this.bondCapacity = 0;
-    this.heights = new Float32Array(0);
-    this.order = new Uint32Array(0);     // bead drawing order (see _drawOrder)
-    this.depths = new Float32Array(0);
+    // Made up front: a world can have no bonds yet, or no beads at all
+    this._growBeads(0);
+    this._growBonds(0);
     this.effects = new Effects3D(this.scene, renderer, WORLD_W, WORLD_H);
     this.quality = 'full';
     this.palette = new Float32Array(RAMP_STEPS * 3);   // linear color per ramp step
@@ -315,7 +315,7 @@ export class View3D {
     this.beadCapacity = cap;
     this.heights = new Float32Array(cap);
     this.depths = new Float32Array(cap);
-    this.order = new Uint32Array(cap);
+    this.order = new Uint32Array(cap);   // bead drawing order (see _drawOrder)
     if (this.beads) {
       this.scene.remove(this.beads, this.halos, this.pools);
       this.beads.dispose();
