@@ -1,18 +1,32 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 — 2026-12-22
+
+**Simulation byte-identical to 2.1.1.** This release adds a 3D view, following
+a bead, and names for dots. Seeds and saves grow the same worlds as in 2.1.x,
+with or without them, and older saves load as before.
+
+**3D needs a machine with graphics acceleration.** 2D stays the default and
+draws exactly what 2.1.1 drew, without loading Three.js or the 3D view. Where
+3D can't run, or would be drawn without a graphics card, Molequle says so and
+stays in 2D while the world keeps running. The **3D Effects** setting lowers
+the detail for weaker GPUs. 3D has been measured on one desktop PC so far
+(NVIDIA RTX 3080, roughly 50 fps with 1,500 beads); other hardware hasn't been
+measured.
+
+**Updating:** restart the server, hard-refresh the page, and reinstall the
+`.mcpb` extension to get the two new tools.
 
 ### Added
-- **3D view (prototype).** A 2D/3D switch (header button, `3` key or
+- **3D view.** A 2D/3D switch (header button, `3` key or
   `?view=3d`) draws the live world with Three.js: lit beads and bonds over the
   trail layer, an orbit camera, and a frame-rate readout. Every element has a
   3D material. Storms have clouds and lightning that lights the ground, with
   frost, embers or sparks by element; beads leave tails, snapped bonds pull
   back, newborns pop in, and blooms, currents and seasons show in the air. A
-  **3D Effects** setting (Full, Light, Minimal) suits slower machines. 2D stays
-  the default and draws exactly as before; Three.js r188 is included in the repo
-  and loads only when 3D is opened. The view only reads the world, so seeds and
-  saves are unaffected.
+  **3D Effects** setting (Full, Light, Minimal) suits slower machines. Three.js
+  r188 is included in the repo and loads only when 3D is opened. The view only
+  reads the world, so seeds and saves are unaffected.
 - **Follow a bead (3D view).** Click a bead, or press `F` for the next one born,
   and the camera rides along until it dies, with a readout of its age, time
   left, bonds and scars. Esc lets go.
@@ -22,6 +36,12 @@
   part of the simulation or its hashes.
 - `?dev` also shows the frame rate in 2D and exposes the running simulation on
   `window.__molequleDev`.
+
+### Fixed
+- **Manual MCP setup with a fresh install.** `mcp/requirements.txt` allowed
+  version 2 of the `mcp` package, which removed the `FastMCP` import the bridge
+  uses, so a new install failed on start. It now asks for version 1. The
+  packaged `.mcpb` bundles version 1 and was never affected.
 
 ## 2.1.1 — 2026-12-20
 

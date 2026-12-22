@@ -49,8 +49,13 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed.
 | F | Follow the next bead born (3D view) |
 | Esc | Let go of the followed bead (3D view) |
 
-### 3D view (prototype)
-The **3D** button in the header (or the `3` key, or opening `http://localhost:3333/?view=3d`) draws the same live world in space. Drag to orbit, scroll to zoom, right-drag to pan. All four elements work in it, the floor is the 2D view's trail layer, and storms, lightning, blooms and currents happen in the air above it. **3D Effects** under Toggles (Full, Light, Minimal) lowers the detail on slower machines. It needs a browser with WebGL 2; Three.js is included in `client/lib/three` and loads only when the view is opened.
+### 3D view
+
+![3D view, bioluminescent, with a storm](docs/screenshots/3d.jpg)
+
+The **3D** button in the header (or the `3` key, or opening `http://localhost:3333/?view=3d`) draws the same live world in space. Drag to orbit, scroll to zoom, right-drag to pan. All four elements work in it, the floor is the 2D view's trail layer, and storms, lightning, blooms and currents happen in the air above it. Three.js is included in `client/lib/three` and loads only when the view is opened.
+
+**3D needs graphics acceleration.** 2D is the default and doesn't, so on a machine without a graphics card, stay in 2D: you miss nothing of the simulation. 3D needs a browser with WebGL 2 and hardware acceleration switched on. If either is missing, Molequle says so and stays in 2D while the world keeps running. For weaker GPUs, set **3D Effects** under Toggles to Light or Minimal. So far 3D has been measured on one desktop PC with an NVIDIA RTX 3080, at roughly 50 fps with 1,500 beads; other hardware hasn't been measured.
 
 The view only reads the world, so a seed grows the same history whether 3D is on or off. Bead height isn't part of the simulation: newborns rise as they grow, volatile beads float higher, and dying ones sink. Tails follow each bead's real past positions.
 
@@ -92,7 +97,7 @@ The server exposes a REST API for observing and controlling the simulation remot
 | Endpoint | Description |
 |----------|-------------|
 | `POST /api/params` | Queue parameter changes (e.g., `{"maxPopulation": 300}`) |
-| `POST /api/names` | Name a dot: `{"dot": "7c3b5019", "name": "Sparq"}`; an empty name clears it |
+| `POST /api/names` | Name a dot: `{"dot": "newest", "name": "Ember"}`; an empty name clears it |
 | `POST /api/control` | Send control commands (see below) |
 | `POST /api/flush` | Save trend history and the weather log to disk now (call before stopping the server) |
 
@@ -231,7 +236,7 @@ The extension is a small Python stdio server, `mcp/server/main.py`. Any MCP clie
 
 ```bash
 cd mcp
-pip install --target lib mcp httpx
+pip install --target lib -r requirements.txt
 npx @anthropic-ai/mcpb pack . ../molequle.mcpb
 ```
 
@@ -288,11 +293,20 @@ emergent-system/
       sprites.js      Pre-rendered entity sprite atlases (glow, lit body, highlight)
       elements.js     Element materials: color ramps and lighting properties
       weather-fx.js   Weather visuals (storm, bloom, current, season effects)
+      view3d.js       3D view: scene, beads, bonds, floor, camera (Three.js)
+      effects3d.js    3D effects: storms, lightning, tails, snapping bonds, weather
+      follow3d.js     Following one bead, and its readout
+      labels3d.js     Names floating above beads
+      names.js        Names for dots: cleaning, lookup, save format (shared with server)
+      lifelog.js      What the page has seen of each bead's life (scars, deaths)
+      graphics.js     Checks whether the browser can draw 3D, and says so if not
+      fps.js          Frame-rate readout
       events.js       Event logging and server communication
       ui.js           Control panel, sliders, charts
       weather.js      Seasonal cycles, currents, blooms, storms
       prng.js         Seeded random number generator
       runheader.js    Run header: physics version and runtime, recorded with every push/save
+    lib/three/        Three.js r188 (MIT), loaded only by the 3D view
   mcp/
     manifest.json     MCPB extension manifest
     server/main.py    Python MCP server (FastMCP)
@@ -302,7 +316,7 @@ emergent-system/
   tools/
     molequle-play.mjs Headless harness CLI (recipes, trace, mathlog, selftest)
     harness.mjs       Headless worlds, state hashes, golden-trace definitions
-  tests/              Golden traces, dmath accuracy, chaos/resume, legacy, lint guard
+  tests/              Golden traces, dmath accuracy, chaos/resume, legacy, names, lint guard
   .github/workflows/  Determinism CI (Node 22/24 x Linux/Windows/macOS)
   docs/screenshots/   Element screenshots
   CHANGELOG.md

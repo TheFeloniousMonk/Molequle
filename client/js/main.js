@@ -11,6 +11,7 @@ import { ELEMENT_NAMES } from './elements.js';
 import { FpsMeter } from './fps.js';
 import { LifeLog } from './lifelog.js';
 import { DotNames } from './names.js';
+import { checkGraphics, showNotice } from './graphics.js';
 
 // Earlier defaults of trailDecayRate (1.x, 2.0.0–2.0.2), migrated on load
 const PREVIOUS_TRAIL_DECAY_DEFAULTS = [0.003, 0.0015];
@@ -21,6 +22,7 @@ let sim = null;
 let renderer = null;
 let eventSystem = null;
 let ui = null;
+let slow3DAccepted = false;   // told that 3D would be slow here, and asked again
 let view3d = null;     // created the first time the 3D view is opened
 let show3d = false;
 let effectsQuality = 'full';   // full | light | minimal (3D view only; kept per browser)
@@ -128,7 +130,7 @@ async function init() {
   if (query.get('view') === '3d') {
     setView3D(true).then(() => {
       // &follow=<bead id, the start of one, or a name> rides along with that bead
-      if (view3d && query.get('follow')) view3d.follow.followDot(query.get('follow'));
+      if (show3d && query.get('follow')) view3d.follow.followDot(query.get('follow'));
     });
   }
 
@@ -173,17 +175,24 @@ async function setView3D(on) {
   const button = document.getElementById('view-btn');
   if (button.disabled) return;   // still loading
   if (on && !view3d) {
+    const container = document.getElementById('canvas-container');
+    const graphics = checkGraphics();
+    if (graphics === 'none') return no3D(button, container);
+    if (graphics === 'software' && !slow3DAccepted && !renderer.dev) {
+      slow3DAccepted = true;
+      showNotice(container, '3D needs graphics acceleration, and this browser is drawing without it, so it would be very slow. '
+        + 'You are still in 2D and the world keeps running. Press 3D again to open it anyway.');
+      return;
+    }
     button.disabled = true;
     try {
       const { View3D } = await import('./view3d.js');
-      view3d = new View3D(document.getElementById('canvas-container'), renderer, lifeLog, names);
+      view3d = new View3D(container, renderer, lifeLog, names);
       view3d.setQuality(effectsQuality);
       if (renderer.dev) window.__molequleDev.view3d = view3d;
     } catch (err) {
       console.error('3D view unavailable:', err);
-      button.title = '3D view unavailable (it needs WebGL 2); see the browser console';
-      button.textContent = 'No 3D';
-      return;   // stays disabled, 2D carries on
+      return no3D(button, container);
     }
     button.disabled = false;
   }
@@ -191,6 +200,14 @@ async function setView3D(on) {
   document.getElementById('canvas-container').classList.toggle('view-3d', on);
   button.textContent = on ? '2D' : '3D';   // the view a click switches to
   fpsMeter.visible = on || renderer.dev;
+}
+
+function no3D(button, container) {
+  button.disabled = true;   // 2D carries on
+  button.textContent = 'No 3D';
+  button.title = '3D view unavailable: it needs WebGL 2 and graphics acceleration';
+  showNotice(container, '3D could not start: it needs a browser with WebGL 2 and graphics acceleration. '
+    + 'You are still in 2D and the world keeps running.');
 }
 
 // ── Keyboard handler ───────────────────────────────────────────────────
