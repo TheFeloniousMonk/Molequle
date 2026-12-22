@@ -101,15 +101,22 @@ export class View3D {
     canvas.width = WORLD_W;
     canvas.height = WORLD_H;
     this.floorCtx = canvas.getContext('2d', { alpha: false });
+    // Copied to the GPU every frame, so keep it a plain copy: no color space
+    // (sRGB textures take a much slower path), no flip, no mipmaps
     this.floorTexture = new THREE.CanvasTexture(canvas);
-    this.floorTexture.colorSpace = THREE.SRGBColorSpace;
-    this.floorTexture.anisotropy = Math.min(4, this.gl.capabilities.getMaxAnisotropy());
+    this.floorTexture.colorSpace = THREE.NoColorSpace;
+    this.floorTexture.flipY = false;
+    this.floorTexture.generateMipmaps = false;
+    this.floorTexture.minFilter = THREE.LinearFilter;
 
     // No depth writes: glows that dip below the floor fade out instead of
     // being cut off in a hard line (the camera never goes below it)
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(WORLD_W, WORLD_H).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: this.floorTexture, toneMapped: false, depthWrite: false })
+      new THREE.ShaderMaterial({
+        uniforms: { uMap: { value: this.floorTexture } },
+        vertexShader: FLOOR_VERTEX, fragmentShader: FLOOR_FRAGMENT, depthWrite: false, toneMapped: false,
+      })
     );
     floor.renderOrder = -3;
     const edge = new THREE.LineSegments(
@@ -459,6 +466,21 @@ outgoingLight = mix(own, outgoingLight, uLit);
 diffuseColor.a = mix(uAlpha, 1.0, edge);
 #include <opaque_fragment>`);
 }
+
+// The floor canvas as it is: its colors are already display colors
+const FLOOR_VERTEX = /* glsl */`
+varying vec2 vUv;
+void main() {
+  vUv = vec2(uv.x, 1.0 - uv.y);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const FLOOR_FRAGMENT = /* glsl */`
+uniform sampler2D uMap;
+varying vec2 vUv;
+void main() {
+  gl_FragColor = vec4(texture2D(uMap, vUv).rgb, 1.0);
+}`;
 
 // Instanced quads: camera-facing halos, or pools lying on the floor. Colors
 // stay in sRGB and are added as in the 2D canvas.
