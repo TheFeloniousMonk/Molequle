@@ -27,7 +27,7 @@ Open **http://localhost:3333** in your browser. The simulation starts automatica
 
 ## Updating
 
-1. Pull the latest code and restart the server (`Ctrl+C`, then `npm start` in `server/`). If the server isn't running in a terminal you can `Ctrl+C`, call `POST /api/flush` first so no trend history is lost.
+1. Pull the latest code and restart the server (`Ctrl+C`, then `npm install` and `npm start` in `server/`). If the server isn't running in a terminal you can `Ctrl+C`, call `POST /api/flush` first so no trend history is lost.
 2. In Claude Desktop, uninstall the Molequle extension and reinstall it from the new `molequle.mcpb`.
 3. Hard-refresh the browser tab (`Ctrl+Shift+R` / `Cmd+Shift+R`) so it loads the new client code.
 

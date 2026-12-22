@@ -14,7 +14,7 @@ the detail for weaker GPUs. 3D has been measured on one desktop PC so far
 (NVIDIA RTX 3080, roughly 50 fps with 1,500 beads); other hardware hasn't been
 measured.
 
-**Updating:** restart the server, hard-refresh the page, and reinstall the
+**Updating:** run `npm install` in `server/`, restart the server, hard-refresh the page, and reinstall the
 `.mcpb` extension to get the two new tools.
 
 ### Added
@@ -42,6 +42,8 @@ measured.
   version 2 of the `mcp` package, which removed the `FastMCP` import the bridge
   uses, so a new install failed on start. It now asks for version 1. The
   packaged `.mcpb` bundles version 1 and was never affected.
+- **Server dependencies updated** (Express 4.22.3 and the packages under it) to
+  clear four known vulnerabilities reported by `npm audit`.
 
 ## 2.1.1 — 2026-12-20
 
