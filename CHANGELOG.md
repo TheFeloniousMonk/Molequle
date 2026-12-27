@@ -18,6 +18,10 @@
   written until the folder is back, the server says so in its terminal, and
   saving continues by itself once it is. If saving fails as the server stops,
   it says so and exits with an error.
+- **The Claude Desktop extension uses its own Python packages first.** If the
+  Python it runs on already had version 2 of the `mcp` package installed, that
+  was loaded instead and the extension failed to start. Both `.mcpb` files are
+  updated.
 
 ## 2.2.0 — 2026-12-22
 
