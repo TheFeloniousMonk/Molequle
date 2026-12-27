@@ -1,5 +1,5 @@
 const fs = require('fs');
-const path = require('path');
+const { reportSaveError, reportSaved } = require('./data-folder');
 
 // Fields that get SUMMED during rollup (not averaged)
 const SUM_FIELDS = ['births', 'deaths', 'disruptions'];
@@ -190,8 +190,6 @@ class TrendStore {
 
   save() {
     try {
-      const dir = path.dirname(this.filePath);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       const data = {
         tier1: this.tier1.toJSON(),
         tier2: this.tier2.toJSON(),
@@ -202,9 +200,10 @@ class TrendStore {
       };
       fs.writeFileSync(this.filePath, JSON.stringify(data));
       this.unsaved = 0;
+      reportSaved(this.filePath);
       return true;
     } catch (err) {
-      console.warn('TrendStore save error:', err.message);
+      reportSaveError('TrendStore', this.filePath, err);
       return false;
     }
   }

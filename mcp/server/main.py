@@ -8,14 +8,36 @@ simulation via its REST API. Runs over stdio transport.
 import os
 import re
 import site
+import sys
 import json
 from datetime import datetime
+from importlib.machinery import EXTENSION_SUFFIXES
 from typing import Any
 
-# Bundled dependencies live in ../lib; make them importable regardless of
-# which interpreter the host launches (python vs. python3) or PYTHONPATH.
-# addsitedir (not sys.path.insert) so .pth files like pywin32.pth are processed.
-site.addsitedir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+# Bundled dependencies live in ../lib. They come before anything installed in
+# the host's Python, which may hold versions this server can't use (mcp 2.x has
+# no FastMCP). If the bundle was built for another Python version or platform,
+# they come last instead, so that suitable installed packages are used.
+LIB = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+
+
+def use_bundled_packages(lib: str) -> None:
+    fits = any(
+        os.path.exists(os.path.join(lib, "pydantic_core", "_pydantic_core" + suffix))
+        for suffix in EXTENSION_SUFFIXES
+    )
+    if fits:
+        sys.path.insert(0, lib)  # before the .pth files run: some import from lib
+    installed = list(sys.path)
+    # addsitedir also processes .pth files, like pywin32.pth. It adds their
+    # folders at the end of the path.
+    site.addsitedir(lib)
+    if fits:
+        added = [p for p in sys.path if p not in installed]
+        sys.path[:] = [lib, *added, *installed[1:]]
+
+
+use_bundled_packages(LIB)
 
 import httpx
 from mcp.server.fastmcp import FastMCP

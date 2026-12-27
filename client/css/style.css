@@ -1026,3 +1026,28 @@ input[type="range"]::-moz-range-track {
   line-height: 1.45;
   cursor: pointer;
 }
+
+/* While saves are failing. A message over the view moves below it. */
+#save-notice {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 21;
+  width: min(520px, calc(100% - 32px));
+  padding: 10px 14px;
+  border: 1px solid var(--accent-warm);
+  border-radius: 6px;
+  background: rgba(12, 14, 22, 0.94);
+  color: #e6e8ee;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+#save-notice[hidden] {
+  display: none;
+}
+
+#save-notice:not([hidden]) ~ #view-notice {
+  top: 108px;
+}

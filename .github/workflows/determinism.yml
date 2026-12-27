@@ -44,5 +44,11 @@ jobs:
       - name: Legacy physics v1 reproduces v2.0.4
         run: node tests/legacy.test.mjs
 
+      - name: Names for dots
+        run: node tests/names.test.mjs
+
+      - name: Data folder when the project is moved
+        run: node tests/data-folder.test.mjs
+
       - name: Harness selftest (as users run it)
         run: node tools/molequle-play.mjs selftest

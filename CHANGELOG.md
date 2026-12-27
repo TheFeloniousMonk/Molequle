@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.2.1 — 2026-12-26
+
+**Simulation byte-identical to 2.2.0.** Seeds and saves grow the same worlds.
+This release adds a Mac build of the extension and fixes saving after the
+Molequle folder is moved.
+
+**The Mac build hasn't been run on a Mac yet.** Its contributor tested an
+earlier build, made from 2.1.0, on Apple Silicon. This one is rebuilt from
+2.2.1 with newer dependency versions. If it doesn't start, use
+[Manual Setup](README.md#manual-setup-linux-macos-other-mcp-clients) and please
+open an issue.
+
+**Updating:** restart the server, hard-refresh the page, and reinstall the
+extension.
+
+### Added
+- **Mac build of the Claude Desktop extension**, `molequle-mac.mcpb`, for Apple
+  Silicon with Python 3.13 from python.org, and `tools/build-mac-mcpb.sh` to
+  rebuild it. Contributed by
+  [@ElementalFantasy](https://github.com/ElementalFantasy).
+- Steps for updating on a Mac in the README.
+
+### Fixed
+- **Moving or renaming the Molequle folder while the server runs** no longer
+  creates a second data folder at the old path. Trend and weather saves used to
+  recreate it, and the world's saves then went there unnoticed. Now nothing is
+  written until the folder is back, the server says so in its terminal, and
+  saving continues by itself once it is. If saving fails as the server stops,
+  it says so and exits with an error.
+- **Failed saves show on the page.** A notice appears while the world can't be
+  saved, and goes away when a save succeeds. Before, only the terminal said so.
+- **The Claude Desktop extension uses its own Python packages first.** If the
+  Python it runs on already had version 2 of the `mcp` package installed, that
+  was loaded instead and the extension failed to start. Both `.mcpb` files are
+  updated.
+
 ## 2.2.0 — 2026-12-22
 
 **Simulation byte-identical to 2.1.1.** This release adds a 3D view, following

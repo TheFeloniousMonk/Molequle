@@ -30,10 +30,23 @@ Open **http://localhost:3333** in your browser. The simulation starts automatica
 ## Updating
 
 1. Pull the latest code and restart the server (`Ctrl+C`, then `npm install` and `npm start` in `server/`). If the server isn't running in a terminal you can `Ctrl+C`, call `POST /api/flush` first so no trend history is lost.
-2. In Claude Desktop, uninstall the Molequle extension and reinstall it from the new `molequle.mcpb`.
+2. In Claude Desktop, uninstall the Molequle extension and reinstall it from the new `molequle.mcpb` (on a Mac, `molequle-mac.mcpb`).
 3. Hard-refresh the browser tab (`Ctrl+Shift+R` / `Cmd+Shift+R`) so it loads the new client code.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed.
+
+### Updating on a Mac
+
+Your worlds are in `server/data/`. If you update by downloading a new zip, that folder has to come along:
+
+1. Close the Molequle tab, then stop the server: `Ctrl+C` in its Terminal window.
+2. Back up `server/data`: copy it somewhere outside the Molequle folder.
+3. Get the new version. With `git pull`, your data stays where it is. With a zip, unzip it and copy `server/data` from the old folder into the new one's `server/` folder **before you start the new version for the first time**.
+4. In the new `server/` folder, run `npm install`, then `npm start`.
+5. In Claude Desktop, uninstall the Molequle extension and install the new `molequle-mac.mcpb`.
+6. Open http://localhost:3333 and reload without the cache: `Cmd+Shift+R`, or `Cmd+Option+R` in Safari.
+
+Keep the Molequle folder out of Desktop and Documents if iCloud Drive syncs them, because iCloud can move or offload files while the server is using them. A folder directly in your home folder, such as `~/Molequle`, is fine. Always stop the server before you move or rename the folder.
 
 ## Controls
 
@@ -194,10 +207,21 @@ A desktop extension lets Claude Desktop observe and control the simulation direc
 
 ### Install
 
-> **Windows only.** The packaged `molequle.mcpb` bundles Python dependencies built for Windows (x64, Python 3.13). On macOS, Linux, or any other MCP client, use [Manual Setup](#manual-setup-linux-macos-other-mcp-clients) instead. It runs the same bridge with the same tools.
+> **`molequle.mcpb` is for Windows only.** It bundles Python dependencies built for Windows (x64, Python 3.13). On an Apple Silicon Mac, use [`molequle-mac.mcpb`](#mac). On an Intel Mac, Linux, or any other MCP client, use [Manual Setup](#manual-setup-linux-macos-other-mcp-clients). All of them run the same bridge with the same tools.
 
 1. Follow the [Quick Start](#quick-start) and keep the server running.
 2. Double-click `molequle.mcpb` (in the project root, or attached to the [latest release](https://github.com/TheFeloniousMonk/Molequle/releases/latest)) to install in Claude Desktop. It will prompt for the server URL (default: `http://localhost:3333`).
+
+### Mac
+
+`molequle.mcpb` bundles Windows Python libraries and won't start on a Mac. Use `molequle-mac.mcpb` instead:
+
+1. Install [Python 3.13 from python.org](https://www.python.org/downloads/macos/). The extension runs `/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13`.
+2. Double-click `molequle-mac.mcpb` to install it in Claude Desktop. If the Windows build is already installed, uninstall it first.
+
+It's built for Apple Silicon. To rebuild it, run `sh tools/build-mac-mcpb.sh` from the project root.
+
+The simulation runs in the browser, so keep the Molequle tab open and not minimized. A minimized Safari window pauses the page, and the tools then report stale state.
 
 ### Manual Setup (Linux, macOS, other MCP clients)
 
@@ -268,6 +292,8 @@ It's maintained separately from Molequle, so please report issues with it on its
 ## State Persistence
 The simulation auto-saves every ~50 seconds, and immediately when a new run starts. On reload, it resumes from the last saved state, including visual settings. State files are stored in `server/data/`; their names include the run's seed.
 
+Stop the server before you move or rename the Molequle folder. If the folder moves while the server runs, nothing can be saved: the server says so in its terminal, the page shows a notice, and saving continues once the folder is back at its old path.
+
 Trend history (`trends.json`) and the weather log (`weather-log.json`) are saved every 5 minutes when they have new data, on `POST /api/flush`, and on a graceful shutdown (`Ctrl+C`).
 
 Under physics version 2, reloading continues the exact world: saves carry the random generators' state and the full-precision context map. Version 1 worlds (saved before 2.1) resume approximately, as they always have. See [Determinism and Chaos](#determinism-and-chaos).
@@ -277,6 +303,7 @@ Under physics version 2, reloading continues the exact world: saves carry the ra
 emergent-system/
   server/
     index.js          Express server + REST API
+    data-folder.js    Reports failed saves, and a data folder that has gone missing
     package.json
     data/             Saved state files
   client/
@@ -314,11 +341,13 @@ emergent-system/
     server/main.py    Python MCP server (FastMCP)
     requirements.txt
     lib/              Bundled Python dependencies
-  molequle.mcpb       Packaged desktop extension
+  molequle.mcpb       Packaged desktop extension (Windows)
+  molequle-mac.mcpb   Packaged desktop extension (Mac, Apple Silicon)
   tools/
+    build-mac-mcpb.sh Builds molequle-mac.mcpb
     molequle-play.mjs Headless harness CLI (recipes, trace, mathlog, selftest)
     harness.mjs       Headless worlds, state hashes, golden-trace definitions
-  tests/              Golden traces, dmath accuracy, chaos/resume, legacy, names, lint guard
+  tests/              Golden traces, dmath accuracy, chaos/resume, legacy, names, data folder, lint guard
   .github/workflows/  Determinism CI (Node 22/24 x Linux/Windows/macOS)
   docs/screenshots/   Element screenshots
   CHANGELOG.md
