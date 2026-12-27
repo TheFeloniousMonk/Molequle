@@ -30,10 +30,23 @@ Open **http://localhost:3333** in your browser. The simulation starts automatica
 ## Updating
 
 1. Pull the latest code and restart the server (`Ctrl+C`, then `npm install` and `npm start` in `server/`). If the server isn't running in a terminal you can `Ctrl+C`, call `POST /api/flush` first so no trend history is lost.
-2. In Claude Desktop, uninstall the Molequle extension and reinstall it from the new `molequle.mcpb`.
+2. In Claude Desktop, uninstall the Molequle extension and reinstall it from the new `molequle.mcpb` (on a Mac, `molequle-mac.mcpb`).
 3. Hard-refresh the browser tab (`Ctrl+Shift+R` / `Cmd+Shift+R`) so it loads the new client code.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed.
+
+### Updating on a Mac
+
+Your worlds are in `server/data/`. If you update by downloading a new zip, that folder has to come along:
+
+1. Close the Molequle tab, then stop the server: `Ctrl+C` in its Terminal window.
+2. Back up `server/data`: copy it somewhere outside the Molequle folder.
+3. Get the new version. With `git pull`, your data stays where it is. With a zip, unzip it and copy `server/data` from the old folder into the new one's `server/` folder **before you start the new version for the first time**.
+4. In the new `server/` folder, run `npm install`, then `npm start`.
+5. In Claude Desktop, uninstall the Molequle extension and install the new `molequle-mac.mcpb`.
+6. Open http://localhost:3333 and reload without the cache: `Cmd+Shift+R`, or `Cmd+Option+R` in Safari.
+
+Keep the Molequle folder out of Desktop and Documents if iCloud Drive syncs them, because iCloud can move or offload files while the server is using them. A folder directly in your home folder, such as `~/Molequle`, is fine. Always stop the server before you move or rename the folder.
 
 ## Controls
 
@@ -279,6 +292,8 @@ It's maintained separately from Molequle, so please report issues with it on its
 ## State Persistence
 The simulation auto-saves every ~50 seconds, and immediately when a new run starts. On reload, it resumes from the last saved state, including visual settings. State files are stored in `server/data/`; their names include the run's seed.
 
+Stop the server before you move or rename the Molequle folder. If the folder moves while the server runs, nothing can be saved: the server says so in its terminal, and saves again once the folder is back at its old path.
+
 Trend history (`trends.json`) and the weather log (`weather-log.json`) are saved every 5 minutes when they have new data, on `POST /api/flush`, and on a graceful shutdown (`Ctrl+C`).
 
 Under physics version 2, reloading continues the exact world: saves carry the random generators' state and the full-precision context map. Version 1 worlds (saved before 2.1) resume approximately, as they always have. See [Determinism and Chaos](#determinism-and-chaos).
@@ -288,6 +303,7 @@ Under physics version 2, reloading continues the exact world: saves carry the ra
 emergent-system/
   server/
     index.js          Express server + REST API
+    data-folder.js    Reports failed saves, and a data folder that has gone missing
     package.json
     data/             Saved state files
   client/
@@ -331,7 +347,7 @@ emergent-system/
     build-mac-mcpb.sh Builds molequle-mac.mcpb
     molequle-play.mjs Headless harness CLI (recipes, trace, mathlog, selftest)
     harness.mjs       Headless worlds, state hashes, golden-trace definitions
-  tests/              Golden traces, dmath accuracy, chaos/resume, legacy, names, lint guard
+  tests/              Golden traces, dmath accuracy, chaos/resume, legacy, names, data folder, lint guard
   .github/workflows/  Determinism CI (Node 22/24 x Linux/Windows/macOS)
   docs/screenshots/   Element screenshots
   CHANGELOG.md

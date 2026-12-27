@@ -1,5 +1,5 @@
 const fs = require('fs');
-const path = require('path');
+const { reportSaveError, reportSaved } = require('./data-folder');
 
 const FLUSH_EVENT_COUNT = 50;
 const FLUSH_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
@@ -190,14 +190,13 @@ class WeatherLog {
 
   save() {
     try {
-      const dir = path.dirname(this.filePath);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(this.filePath, JSON.stringify({ events: this.events, savedAt: new Date().toISOString() }));
       this.unflushed = 0;
       this.lastFlush = Date.now();
+      reportSaved(this.filePath);
       return true;
     } catch (err) {
-      console.warn('WeatherLog save error:', err.message);
+      reportSaveError('WeatherLog', this.filePath, err);
       return false;
     }
   }

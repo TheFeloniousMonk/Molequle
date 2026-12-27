@@ -5,12 +5,14 @@ const cors = require('cors');
 const { pathToFileURL } = require('url');
 const TrendStore = require('./trends');
 const WeatherLog = require('./weather-log');
+const { reportSaveError, reportSaved } = require('./data-folder');
 
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.static(path.join(__dirname, '../client')));
 
+// Created here and nowhere else (see data-folder.js)
 const DATA_DIR = path.join(__dirname, 'data');
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -290,9 +292,12 @@ app.post('/api/save', (req, res) => {
       await pruneAutoSaves();
     })
     .then(
-      () => res.json({ ok: true, filename }),
+      () => {
+        reportSaved(filepath);
+        res.json({ ok: true, filename });
+      },
       err => {
-        console.warn('save error:', err.message);
+        reportSaveError('World', filepath, err);
         res.status(500).json({ ok: false, error: err.message });
       }
     );
@@ -392,9 +397,9 @@ async function pruneAutoSaves() {
 
 function shutdown() {
   console.log('\nSaving trend store and weather log...');
-  trendStore.save();
-  weatherLog.save();
-  process.exit(0);
+  const saved = [trendStore.save(), weatherLog.save()].every(Boolean);
+  if (!saved) console.error('Stopped without saving everything. See the messages above.');
+  process.exit(saved ? 0 : 1);
 }
 
 process.on('SIGINT', shutdown);
