@@ -1,8 +1,19 @@
 # Changelog
 
-## Unreleased
+## 2.2.1 — 2026-12-26
 
-**Simulation byte-identical to 2.2.0.**
+**Simulation byte-identical to 2.2.0.** Seeds and saves grow the same worlds.
+This release adds a Mac build of the extension and fixes saving after the
+Molequle folder is moved.
+
+**The Mac build hasn't been run on a Mac yet.** Its contributor tested an
+earlier build, made from 2.1.0, on Apple Silicon. This one is rebuilt from
+2.2.1 with newer dependency versions. If it doesn't start, use
+[Manual Setup](README.md#manual-setup-linux-macos-other-mcp-clients) and please
+open an issue.
+
+**Updating:** restart the server, hard-refresh the page, and reinstall the
+extension.
 
 ### Added
 - **Mac build of the Claude Desktop extension**, `molequle-mac.mcpb`, for Apple
