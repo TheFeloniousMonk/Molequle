@@ -292,7 +292,7 @@ It's maintained separately from Molequle, so please report issues with it on its
 ## State Persistence
 The simulation auto-saves every ~50 seconds, and immediately when a new run starts. On reload, it resumes from the last saved state, including visual settings. State files are stored in `server/data/`; their names include the run's seed.
 
-Stop the server before you move or rename the Molequle folder. If the folder moves while the server runs, nothing can be saved: the server says so in its terminal, and saves again once the folder is back at its old path.
+Stop the server before you move or rename the Molequle folder. If the folder moves while the server runs, nothing can be saved: the server says so in its terminal, the page shows a notice, and saving continues once the folder is back at its old path.
 
 Trend history (`trends.json`) and the weather log (`weather-log.json`) are saved every 5 minutes when they have new data, on `POST /api/flush`, and on a graceful shutdown (`Ctrl+C`).
 

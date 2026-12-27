@@ -40,6 +40,8 @@ export class EventSystem {
     // parameterHistory grows for an entity's whole lifetime, so state pushes
     // send only entries the server hasn't acknowledged yet. Entity -> count.
     this.historyAcked = new WeakMap();
+
+    this.onSaveResult = null;       // (saved: boolean) => void, set by main.js
   }
 
   setStateProvider(fn) {
@@ -337,7 +339,13 @@ export class EventSystem {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body
-    }).catch(err => console.warn('EventSystem: failed to save state', err));
+    }).then(async res => {
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+      this.onSaveResult?.(true);
+    }).catch(err => {
+      console.warn('EventSystem: failed to save state', err);
+      this.onSaveResult?.(false);
+    });
   }
 
   // ── Load state (awaited) ───────────────────────────────────────────

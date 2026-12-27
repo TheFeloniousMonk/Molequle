@@ -45,6 +45,7 @@ async function init() {
   // exposes the running simulation there, and shows the frame rate in 2D too
   renderer = new Renderer(mainCanvas, { dev });
   eventSystem = new EventSystem();
+  eventSystem.onSaveResult = showSaveResult;
   sim = new Simulation({
     onEvent: (type, tick, data) => {
       eventSystem.logEvent(type, tick, data);
@@ -208,6 +209,15 @@ function no3D(button, container) {
   button.title = '3D view unavailable: it needs WebGL 2 and graphics acceleration';
   showNotice(container, '3D could not start: it needs a browser with WebGL 2 and graphics acceleration. '
     + 'You are still in 2D and the world keeps running.');
+}
+
+// Visible from the first failed save until one succeeds
+function showSaveResult(saved) {
+  const notice = document.getElementById('save-notice');
+  notice.hidden = saved;
+  // Set each time it appears, so that screen readers announce it
+  notice.textContent = saved ? '' : 'This world is not being saved. Keep this page open, and check that the server is running '
+    + 'and that the Molequle folder is still where it was when the server started.';
 }
 
 // ── Keyboard handler ───────────────────────────────────────────────────
